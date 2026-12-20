@@ -75,6 +75,22 @@ export async function shareFile(filename, content, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+/**
+ * Abre el archivo directo en el navegador del iPhone. Con un .ics, iOS muestra su hoja de
+ * "Agregar al calendario" sin pasar por Archivos. mode 'blob' usa un enlace temporal; 'data' lo incrusta en la dirección.
+ * Devuelve false si el navegador no dejó abrirlo (para usar otra forma).
+ */
+export function openFileDirect(content, type, mode = 'blob') {
+  let url;
+  if (mode === 'data') url = `data:${type};charset=utf-8,${encodeURIComponent(content)}`;
+  else {
+    url = URL.createObjectURL(new Blob([content], { type }));
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+  }
+  const w = window.open(url, '_blank');
+  return !!w;
+}
+
 // ---------- App instalable ----------
 
 export function registerServiceWorker() {

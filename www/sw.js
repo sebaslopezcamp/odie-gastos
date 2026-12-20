@@ -1,6 +1,6 @@
 // Modo sin conexión: guarda la app en el teléfono para que abra aunque no haya internet.
 // Sube el número de VERSION cuando publiques cambios para que el teléfono baje lo nuevo.
-const VERSION = 'odie-gastos-v1';
+const VERSION = 'odie-gastos-v2';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/billing.js', 'js/categories.js', 'js/icons.js', 'js/ics.js', 'js/native.js', 'js/store.js',

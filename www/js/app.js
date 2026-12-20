@@ -889,7 +889,9 @@ function viewSettings() {
         <p><b>¿Cuántos días antes de la fecha límite?</b></p>
         <div class="choices">${days.map((n) => `<button class="choice square" data-rdays="${n}" aria-pressed="${s.reminderDays === n}">${n}</button>`).join('')}</div>
         <button class="btn" id="ics">${icon('calendar')} Agregar al calendario</button>
-        <p class="small muted">Al abrir el archivo, iOS te deja agregar los eventos. Si cambias una tarjeta o pasan los meses, vuelve a generarlo.</p>
+        <button class="btn secondary" id="ics-data">Probar otra forma</button>
+        <button class="btn ghost" id="ics-share">Compartir archivo (.ics)</button>
+        <p class="small muted">Se abre la hoja de iOS para agregar los eventos; elige el calendario y confirma. Si cambias una tarjeta o pasan los meses, vuelve a generarlo.</p>
       </div>
 
       <h2>Categorías</h2>
@@ -916,14 +918,19 @@ function viewSettings() {
       root.querySelectorAll('[data-rdays]').forEach((b) => b.addEventListener('click', async () => {
         await S.saveSettings({ reminderDays: +b.dataset.rdays }); render();
       }));
-      root.querySelector('#ics').addEventListener('click', async () => {
-        if (!data().cards.length) { toast('Primero agrega una tarjeta'); return; }
-        try {
-          await N.shareFile('odie-gastos-calendario.ics', buildIcs(data(), today()), 'text/calendar');
-          toast('Calendario listo', true);
-        } catch (err) {
-          if (!/cancel|abort/i.test(String(err))) toast('No se pudo generar el calendario');
-        }
+      const icsText = () => (data().cards.length ? buildIcs(data(), today()) : null);
+      const direct = (mode) => () => {
+        const ics = icsText();
+        if (!ics) { toast('Primero agrega una tarjeta'); return; }
+        if (!N.openFileDirect(ics, 'text/calendar', mode)) toast('No se pudo abrir. Prueba la otra forma o comparte el archivo');
+      };
+      root.querySelector('#ics').addEventListener('click', direct('blob'));
+      root.querySelector('#ics-data').addEventListener('click', direct('data'));
+      root.querySelector('#ics-share').addEventListener('click', async () => {
+        const ics = icsText();
+        if (!ics) { toast('Primero agrega una tarjeta'); return; }
+        try { await N.shareFile('odie-gastos-calendario.ics', ics, 'text/calendar'); }
+        catch (err) { if (!/cancel|abort/i.test(String(err))) toast('No se pudo generar el calendario'); }
       });
       root.querySelector('#backup').addEventListener('click', async () => {
         const json = JSON.stringify({ app: 'odie-gastos', exportedAt: new Date().toISOString(), ...S.state }, null, 2);
