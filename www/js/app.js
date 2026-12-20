@@ -1,0 +1,1052 @@
+import * as S from './store.js';
+import * as B from './billing.js';
+import * as N from './native.js';
+import { buildIcs } from './ics.js';
+import { icon } from './icons.js';
+import { nameError } from './categories.js';
+
+const APP_VERSION = '0.1.0';
+const COLORS = ['#0B4EA2', '#C8102E', '#1E7B4B', '#5B2A86', '#E06A00', '#59636E', '#A8862A', '#00807F', '#D6336C', '#5D6D7E'];
+const BANKS = ['BBVA', 'Banamex', 'Santander', 'Banorte', 'HSBC', 'Scotiabank', 'Liverpool', 'Nu', 'Amex'];
+const MONTH_OPTIONS = [3, 6, 9, 12, 18, 24];
+
+const app = document.getElementById('app');
+
+// ---------- Utilidades ----------
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const today = () => B.todayISO();
+const data = () => S.state;
+
+// Pila de pantallas visitadas, para que "Atrás" nunca saque al usuario de la app.
+let navStack = [];
+const isHome = (h) => !h || h === '#/' || h === '#';
+function trackNav() {
+  const h = location.hash;
+  if (isHome(h)) navStack = ['#/'];
+  else if (navStack.length >= 2 && navStack[navStack.length - 2] === h) navStack.pop();
+  else if (navStack[navStack.length - 1] !== h) navStack.push(h);
+}
+function go(hash) { location.hash = hash; }
+function back(n = 1) {
+  if (navStack.length > n) history.go(-n);
+  else location.replace('#/');
+}
+
+let toastTimer;
+function toast(msg, ok = false) {
+  const t = document.getElementById('toast');
+  t.innerHTML = (ok ? icon('check') + ' ' : '') + esc(msg);
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function confirmModal({ title, text = '', ok = 'Sí', cancel = 'Cancelar', danger = false }) {
+  return new Promise((resolve) => {
+    const root = document.getElementById('modal-root');
+    root.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="modal" role="dialog" aria-modal="true">
+          <h3>${esc(title)}</h3>
+          ${text ? `<p>${esc(text)}</p>` : ''}
+          <button class="btn ${danger ? 'danger' : ''}" data-r="1">${esc(ok)}</button>
+          <button class="btn ghost" data-r="0">${esc(cancel)}</button>
+        </div>
+      </div>`;
+    root.querySelectorAll('[data-r]').forEach((b) =>
+      b.addEventListener('click', () => { root.innerHTML = ''; resolve(b.dataset.r === '1'); }));
+    root.querySelector('.modal-backdrop').addEventListener('click', (e) => {
+      if (e.target.classList.contains('modal-backdrop')) { root.innerHTML = ''; resolve(false); }
+    });
+  });
+}
+
+// ---------- Selector de fecha propio (calendario con el estilo de Odie) ----------
+// El calendario nativo de Android no se puede cambiar de estilo y trae un botón de "borrar" que dejaba
+// el campo vacío. Este siempre deja una fecha elegida.
+
+const WEEKDAYS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+function dateFieldHtml(value) {
+  const text = value ? B.fmtDate(value, { weekday: true, year: true }) : 'Elige una fecha';
+  return `<div data-datefield>
+    <input type="hidden" name="date" value="${esc(value)}">
+    <button type="button" class="date-btn" aria-label="Elegir fecha">${icon('calendar')}<span class="date-text">${esc(text)}</span></button>
+  </div>`;
+}
+
+function setDateField(scope, iso) {
+  const inp = scope.querySelector('input[name=date]');
+  inp.value = iso;
+  scope.querySelector('.date-text').textContent = B.fmtDate(iso, { weekday: true, year: true });
+  scope.querySelector('#f-date')?.classList.remove('error');
+  inp.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function bindDateField(scope) {
+  scope.querySelector('.date-btn').addEventListener('click', () => {
+    const inp = scope.querySelector('input[name=date]');
+    openDatePicker(inp.value || today(), (iso) => setDateField(scope, iso));
+  });
+}
+
+function openDatePicker(current, onPick) {
+  const root = document.getElementById('modal-root');
+  const t = today();
+  let { y, m } = B.parseDate(current);
+  const close = () => { root.innerHTML = ''; };
+  const move = (delta) => {
+    const dt = new Date(Date.UTC(y, m - 1 + delta, 1));
+    y = dt.getUTCFullYear();
+    m = dt.getUTCMonth() + 1;
+  };
+
+  const draw = () => {
+    const cells = B.monthMatrix(y, m);
+    root.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="modal datepicker" role="dialog" aria-modal="true" aria-label="Elegir fecha">
+          <div class="dp-head">
+            <button type="button" class="icon-btn" data-dp="prev" aria-label="Mes anterior">${icon('chevL')}</button>
+            <div class="dp-title">${esc(B.fmtMonth(B.fmtISO(y, m, 1)))}</div>
+            <button type="button" class="icon-btn" data-dp="next" aria-label="Mes siguiente">${icon('chevR')}</button>
+          </div>
+          <div class="dp-week" aria-hidden="true">${WEEKDAYS.map((w) => `<span>${w}</span>`).join('')}</div>
+          <div class="dp-grid">${cells.map((c) => c
+            ? `<button type="button" class="dp-day${c === t ? ' today' : ''}" data-date="${c}" aria-pressed="${c === current}" aria-label="${esc(B.fmtDate(c, { weekday: true }))}">${Number(c.slice(8))}</button>`
+            : '<span></span>').join('')}</div>
+          <div class="btn-row">
+            <button type="button" class="btn secondary" data-dp="today">Hoy</button>
+            <button type="button" class="btn ghost" data-dp="cancel" data-r="0">Cancelar</button>
+          </div>
+        </div>
+      </div>`;
+
+    root.querySelector('.modal-backdrop').addEventListener('click', (e) => {
+      if (e.target.classList.contains('modal-backdrop')) { close(); return; }
+      const b = e.target.closest('[data-date], [data-dp]');
+      if (!b) return;
+      if (b.dataset.date) { close(); onPick(b.dataset.date); return; }
+      switch (b.dataset.dp) {
+        case 'prev': move(-1); draw(); break;
+        case 'next': move(1); draw(); break;
+        case 'today': close(); onPick(t); break;
+        default: close();
+      }
+    });
+  };
+  draw();
+}
+
+function promptModal({ title, value = '', ok = 'Guardar', max = 24, placeholder = '', validate = () => '' }) {
+  return new Promise((resolve) => {
+    const root = document.getElementById('modal-root');
+    root.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="modal" role="dialog" aria-modal="true">
+          <h3>${esc(title)}</h3>
+          <label class="field" style="margin-bottom:1rem">
+            <input type="text" id="pm-input" maxlength="${max}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off">
+            <div class="err" id="pm-err"></div>
+          </label>
+          <button class="btn" data-r="1">${esc(ok)}</button>
+          <button class="btn ghost" data-r="0">Cancelar</button>
+        </div>
+      </div>`;
+    const input = root.querySelector('#pm-input');
+    const field = input.closest('.field');
+    const submit = () => {
+      const err = validate(input.value);
+      if (err) { root.querySelector('#pm-err').textContent = err; field.classList.add('error'); input.focus(); return; }
+      root.innerHTML = '';
+      resolve(input.value);
+    };
+    root.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.r === '1') submit(); else { root.innerHTML = ''; resolve(null); }
+    }));
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    input.addEventListener('input', () => field.classList.remove('error'));
+    root.querySelector('.modal-backdrop').addEventListener('click', (e) => {
+      if (e.target.classList.contains('modal-backdrop')) { root.innerHTML = ''; resolve(null); }
+    });
+    setTimeout(() => { input.focus(); input.select(); }, 100);
+  });
+}
+
+// Selector propio para elegir un día del mes (1 al 31), en lugar de la lista de Android.
+function openDayPicker({ title, current, onPick }) {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <div class="modal-backdrop">
+      <div class="modal datepicker" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+        <h3>${esc(title)}</h3>
+        <div class="dp-grid dayp-grid">${Array.from({ length: 31 }, (_, i) => i + 1)
+          .map((n) => `<button type="button" class="dp-day" data-day-pick="${n}" aria-pressed="${n === current}">${n}</button>`).join('')}</div>
+        <p class="small muted" style="margin:.7rem 0 .9rem">Si el mes es más corto (por ejemplo febrero), se usa el último día del mes.</p>
+        <button type="button" class="btn ghost" data-r="0">Cancelar</button>
+      </div>
+    </div>`;
+  root.querySelector('.modal-backdrop').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-day-pick]');
+    if (b) { root.innerHTML = ''; onPick(+b.dataset.dayPick); return; }
+    if (e.target.classList.contains('modal-backdrop') || e.target.closest('[data-r]')) root.innerHTML = '';
+  });
+}
+
+function topbar(title, { backBtn = true, right = '' } = {}) {
+  return `<header class="topbar">
+    ${backBtn ? `<button class="back" data-back aria-label="Atrás">${icon('chevL')}</button>` : '<span></span>'}
+    <h1>${esc(title)}</h1>${right || '<span></span>'}
+  </header>`;
+}
+
+function cardDot(card) {
+  return `<span class="card-chip"><span class="dot" style="background:${esc(card.color)}"></span>${esc(card.name)}</span>`;
+}
+
+function statusBadge(st) {
+  switch (st.status) {
+    case 'pagado': return `<span class="badge ok">${icon('check')} Pagado</span>`;
+    case 'vencido': return '<span class="badge danger">Vencido</span>';
+    case 'abierto': return '<span class="badge neutral">En curso</span>';
+    case 'sin-cargos': return '<span class="badge neutral">Sin cargos</span>';
+    case 'previo': return '<span class="badge neutral">Antes de la app</span>';
+    default:
+      if (st.daysToDue <= 0) return '<span class="badge danger">Vence hoy</span>';
+      if (st.daysToDue <= 3) return `<span class="badge warn">Vence ${B.fmtRelative(st.daysToDue)}</span>`;
+      return '<span class="badge info">Por pagar</span>';
+  }
+}
+
+function urgencyClass(st) {
+  if (st.status === 'vencido' || (st.status === 'por-pagar' && st.daysToDue <= 0)) return 'danger';
+  if (st.status === 'por-pagar' && st.daysToDue <= 3) return 'warn';
+  return '';
+}
+
+function dueLine(st) {
+  if (st.status === 'vencido') return `La fecha límite fue el <b>${B.fmtDate(st.due, { weekday: true })}</b>`;
+  return `Fecha límite: <b>${B.fmtDate(st.due, { weekday: true })}</b> (${B.fmtRelative(st.daysToDue)})`;
+}
+
+function payCard(card, st) {
+  return `<a class="panel pay-card ${urgencyClass(st)}" href="#/tarjeta/${card.id}/corte/${st.cutoff}">
+    <div class="row between">${cardDot(card)}${statusBadge(st)}</div>
+    <div class="big-num" style="margin-top:.35rem">${B.fmtMoney(st.remaining)}</div>
+    <p class="muted">${dueLine(st)}</p>
+    ${st.paid > 0 ? `<p class="small muted">Ya abonaste ${B.fmtMoney(st.paid)} de ${B.fmtMoney(st.total)}</p>` : ''}
+  </a>`;
+}
+
+function itemRow(card, it) {
+  const href = it.kind === 'msi' ? `#/msi/${it.id}/editar` : `#/gasto/${it.id}/editar`;
+  const cat = it.desc && it.category && it.desc !== it.category ? `${esc(it.category)} · ` : '';
+  const sub = it.kind === 'msi'
+    ? `${cat}Meses sin intereses · pago ${it.n} de ${it.of}`
+    : `${cat}${B.fmtDate(it.date, { weekday: true })}`;
+  return `<a class="list-item" href="${href}">
+    <div class="grow"><div><b>${esc(it.desc || it.category || 'Sin descripción')}</b></div><div class="small muted">${sub}</div></div>
+    <div class="amount">${B.fmtMoney(it.amount)}</div><span class="chev">${icon('chevR')}</span>
+  </a>`;
+}
+
+function needsBackup() {
+  const d = data();
+  const hasData = d.expenses.length + d.msi.length > 0;
+  if (!hasData) return false;
+  const last = d.settings.lastBackup;
+  return !last || B.daysBetween(last, today()) > 30;
+}
+
+// ---------- Vistas ----------
+
+function viewGastos() {
+  const d = data();
+  const t = today();
+  const pend = B.pendingPayments(d.cards, d, t);
+  let payments;
+  if (!d.cards.length) {
+    payments = `<div class="panel empty"><div class="ic-big">${icon('card')}</div>
+      <p><b>Empieza agregando tu primera tarjeta</b></p>
+      <p class="small">Solo necesitas su nombre, el día de corte y el día límite de pago.</p>
+      <a class="btn" href="#/tarjeta-nueva" style="margin-top:1rem">${icon('plus')} Agregar tarjeta</a></div>`;
+  } else {
+    // Una "hoja" por cada pago pendiente y, después, una por cada tarjeta sin pagos pendientes.
+    const slides = pend.map(({ card, st }) => payCard(card, st));
+    const withPending = new Set(pend.map((x) => x.card.id));
+    for (const card of d.cards) {
+      if (withPending.has(card.id)) continue;
+      const { open } = B.cardSummary(card, d, t);
+      slides.push(`<a class="panel pay-card calm" href="#/tarjeta/${card.id}">
+        <div class="row between">${cardDot(card)}<span class="badge ok">${icon('check')} Al corriente</span></div>
+        <div class="big-num" style="margin-top:.35rem">${B.fmtMoney(open.total)}</div>
+        <p class="muted">Llevas esto en el periodo actual</p>
+        <p class="small muted">Corta ${B.fmtRelative(open.daysToCutoff)}</p>
+      </a>`);
+    }
+    payments = `${pend.length ? '' : `<div class="banner ok">${icon('check')}<span>No tienes pagos pendientes de tarjetas</span></div>`}
+      <div class="carousel" id="carousel">${slides.map((h) => `<div class="slide">${h}</div>`).join('')}</div>
+      ${slides.length > 1 ? `<div class="dots" id="dots" aria-hidden="true">${slides.map((_, i) => `<span class="${i === 0 ? 'on' : ''}"></span>`).join('')}</div>
+      <p class="center small muted" style="margin-top:.2rem">Desliza para ver tus otras tarjetas</p>` : ''}`;
+  }
+
+  return {
+    html: `${topbar('Odie', { backBtn: false, right: `<a class="icon-btn" href="#/ajustes" aria-label="Ajustes">${icon('gear')}</a>` })}
+      ${needsBackup() ? `<a class="banner warn compact" href="#/ajustes">${icon('save')}<span>Guarda un respaldo</span>${icon('chevR')}</a>` : ''}
+      <h2>Pagos de tarjetas</h2>
+      ${payments}
+      <div class="tiles" style="margin-top:1.4rem">
+        <a class="tile" href="#/tarjetas"><span class="ic-big">${icon('card')}</span><span class="label">Mis tarjetas</span></a>
+        <a class="tile" href="#/msi"><span class="ic-big">${icon('calendar')}</span><span class="label">Meses sin intereses</span></a>
+      </div>
+      ${d.cards.length ? `<a class="btn fab" href="#/gasto-nuevo">${icon('plus')} Anotar un gasto</a>` : ''}`,
+    mount(root) {
+      const car = root.querySelector('#carousel');
+      const dots = root.querySelectorAll('#dots span');
+      if (!car || !dots.length) return;
+      car.addEventListener('scroll', () => {
+        const i = Math.round(car.scrollLeft / car.clientWidth);
+        dots.forEach((x, k) => x.classList.toggle('on', k === i));
+      }, { passive: true });
+    },
+  };
+}
+
+function viewCards() {
+  const d = data();
+  const t = today();
+  const items = d.cards.map((card) => {
+    const { last, open, overdue } = B.cardSummary(card, d, t);
+    let lastLine = '';
+    if (last.status === 'por-pagar' || last.status === 'vencido') {
+      lastLine = `<div class="row between" style="margin-top:.5rem"><span>Pagar <b>${B.fmtMoney(last.remaining)}</b> antes del ${B.fmtDate(last.due)}</span>${statusBadge(last)}</div>`;
+    } else if (last.status === 'pagado') {
+      lastLine = `<div class="row between" style="margin-top:.5rem"><span class="muted">Corte del ${B.fmtDate(last.cutoff)}</span>${statusBadge(last)}</div>`;
+    }
+    return `<a class="panel" href="#/tarjeta/${card.id}">
+      <div class="row">
+        <span class="color-bar" style="background:${esc(card.color)}"></span>
+        <div class="grow">
+          <div class="row between"><b style="font-size:1.15rem">${esc(card.name)}</b>${card.last4 ? `<span class="muted">•••• ${esc(card.last4)}</span>` : ''}</div>
+          ${overdue.length ? `<div class="badge danger" style="margin-top:.4rem">Tienes ${overdue.length} pago(s) vencido(s)</div>` : ''}
+          ${lastLine}
+          <div class="small muted" style="margin-top:.35rem">Periodo actual: llevas ${B.fmtMoney(open.total)} · corta ${B.fmtRelative(open.daysToCutoff)}</div>
+        </div>
+      </div>
+    </a>`;
+  }).join('');
+
+  return {
+    html: `${topbar('Mis tarjetas')}
+      ${items || `<div class="panel empty"><div class="ic-big">${icon('card')}</div><p>Todavía no tienes tarjetas.</p></div>`}
+      <div class="section-actions"><a class="btn secondary" href="#/tarjeta-nueva">${icon('plus')} Agregar tarjeta</a></div>
+      ${d.cards.length ? `<a class="btn fab" href="#/gasto-nuevo">${icon('plus')} Anotar un gasto</a>` : ''}`,
+  };
+}
+
+function viewCard(id) {
+  const card = S.getCard(id);
+  if (!card) return notFound();
+  const d = data();
+  const t = today();
+  const { last, open, overdue } = B.cardSummary(card, d, t);
+
+  let lastBlock;
+  if (last.status === 'previo') {
+    lastBlock = `<div class="panel"><p class="muted">El corte del ${B.fmtDate(last.cutoff)} es de antes de que empezaras a usar la app.</p></div>`;
+  } else if (last.status === 'sin-cargos') {
+    lastBlock = `<div class="panel"><p class="muted">En el corte del ${B.fmtDate(last.cutoff)} no hubo cargos. No tienes que pagar nada.</p></div>`;
+  } else {
+    lastBlock = `<div class="panel pay-card ${urgencyClass(last)}">
+      <div class="row between"><b>Corte del ${B.fmtDate(last.cutoff)}</b>${statusBadge(last)}</div>
+      <div class="big-num" style="margin-top:.3rem">${B.fmtMoney(last.status === 'pagado' ? last.total : last.remaining)}</div>
+      <p class="muted">${last.status === 'pagado' ? 'Ya quedó pagado. ¡Bien!' : dueLine(last)}</p>
+      <div class="btn-row" style="margin-top:.8rem">
+        ${last.status !== 'pagado' ? `<a class="btn ok" href="#/pagar/${card.id}/${last.cutoff}">${icon('check')} Ya lo pagué</a>` : ''}
+        <a class="btn secondary" href="#/tarjeta/${card.id}/corte/${last.cutoff}">Ver detalle</a>
+      </div>
+    </div>`;
+  }
+
+  const overdueBlock = overdue.map((s) => `
+    <a class="banner danger" href="#/tarjeta/${card.id}/corte/${s.cutoff}" style="text-decoration:none;margin-bottom:.6rem">
+      ${icon('warn')}<span>El corte del ${B.fmtDate(s.cutoff)} quedó sin pagar: ${B.fmtMoney(s.remaining)}</span>
+    </a>`).join('');
+
+  const activeMsi = d.msi.filter((m) => m.cardId === card.id)
+    .map((m) => ({ m, p: B.msiProgress(card, m, t) }))
+    .filter(({ p }) => !p.finished);
+
+  const history = [];
+  for (let i = 2; i <= 7; i++) {
+    const s = B.statement(card, B.shiftCutoff(card, open.cutoff, -i), d, t);
+    if (s.total > 0 || s.paid > 0) history.push(s);
+  }
+
+  return {
+    html: `${topbar(card.name, { right: `<a class="icon-btn" href="#/tarjeta/${card.id}/editar" aria-label="Editar tarjeta">${icon('pencil')}</a>` })}
+      <div class="cc" style="background:${esc(card.color)}">
+        <div class="cc-name">${esc(card.name)}</div>
+        ${card.last4 ? `<div class="cc-num">•••• ${esc(card.last4)}</div>` : ''}
+        <div class="cc-dates"><div>Corte<b>Día ${card.cutoffDay}</b></div><div>Pago límite<b>Día ${card.dueDay}</b></div></div>
+      </div>
+
+      <h2>Lo que toca pagar</h2>
+      ${overdueBlock}
+      ${lastBlock}
+
+      <h2>Periodo actual</h2>
+      <div class="panel">
+        <div class="row between"><span>Llevas</span><span class="big-num">${B.fmtMoney(open.total)}</span></div>
+        <p class="muted small">Del ${B.fmtDate(open.start)} al ${B.fmtDate(open.cutoff)} (corta ${B.fmtRelative(open.daysToCutoff)}).<br>
+        Se pagará antes del <b>${B.fmtDate(open.due, { weekday: true })}</b>.</p>
+      </div>
+      ${open.items.length ? `<div class="panel tight" style="margin-top:.8rem">${open.items.slice().reverse().map((it) => itemRow(card, it)).join('')}</div>` : '<p class="muted center">Aún no hay gastos en este periodo.</p>'}
+
+      ${activeMsi.length ? `<h2>Meses sin intereses en esta tarjeta</h2>
+        <div class="panel tight">${activeMsi.map(({ m, p }) => `
+          <a class="list-item" href="#/msi/${m.id}/editar">
+            <div class="grow"><b>${esc(m.desc || m.category || 'Compra')}</b>
+              <div class="small muted">${B.fmtMoney(p.monthly)} al mes · van ${p.billedCount} de ${m.months}</div></div>
+            <span class="chev">${icon('chevR')}</span></a>`).join('')}</div>` : ''}
+
+      ${history.length ? `<h2>Estados de cuenta anteriores</h2>
+        <div class="panel tight">${history.map((s) => `
+          <a class="list-item" href="#/tarjeta/${card.id}/corte/${s.cutoff}">
+            <div class="grow"><b>Corte del ${B.fmtDate(s.cutoff)}</b><div class="small muted">${B.fmtMoney(s.total)}</div></div>
+            ${statusBadge(s)}<span class="chev">${icon('chevR')}</span></a>`).join('')}</div>` : ''}
+
+      <a class="btn fab" href="#/gasto-nuevo?card=${card.id}">${icon('plus')} Anotar gasto en ${esc(card.name)}</a>`,
+  };
+}
+
+function viewStatement(cardId, cutoff) {
+  const card = S.getCard(cardId);
+  if (!card) return notFound();
+  const st = B.statement(card, cutoff, data(), today());
+  return {
+    html: `${topbar(`Corte del ${B.fmtDate(cutoff)}`)}
+      <div class="panel pay-card ${urgencyClass(st)}">
+        <div class="row between">${cardDot(card)}${statusBadge(st)}</div>
+        <p class="muted small" style="margin-top:.5rem">Compras del ${B.fmtDate(st.start)} al ${B.fmtDate(st.cutoff, { year: true })}</p>
+        <div class="row between" style="margin-top:.6rem;flex-wrap:wrap"><span class="nowrap">Total a pagar</span><span class="big-num">${B.fmtMoney(st.total)}</span></div>
+        ${st.paid > 0 ? `<div class="row between"><span>Ya pagaste</span><b>${B.fmtMoney(st.paid)}</b></div>
+          <div class="row between"><span>Te falta</span><b>${B.fmtMoney(st.remaining)}</b></div>` : ''}
+        <p class="muted">${st.status === 'abierto' ? `Este periodo todavía no cierra. Se pagará antes del <b>${B.fmtDate(st.due, { weekday: true })}</b>.` : dueLine(st)}</p>
+        ${st.closed && st.remaining > 0 ? `<a class="btn ok" style="margin-top:.6rem" href="#/pagar/${card.id}/${cutoff}">${icon('check')} Registrar pago</a>` : ''}
+      </div>
+      <h2>Cargos (${st.items.length})</h2>
+      ${st.items.length ? `<div class="panel tight">${st.items.map((it) => itemRow(card, it)).join('')}</div>` : '<p class="muted center">No hay cargos.</p>'}
+      ${st.payments.length ? `<h2>Pagos que hiciste</h2>
+        <div class="panel tight">${st.payments.map((p) => `
+          <div class="list-item"><div class="grow"><b>${B.fmtMoney(p.amount)}</b><div class="small muted">${B.fmtDate(p.date, { weekday: true })}</div></div>
+          <button class="btn ghost" style="width:auto;min-height:auto" data-del-pay="${p.id}">Quitar</button></div>`).join('')}</div>` : ''}`,
+    mount(root) {
+      root.querySelectorAll('[data-del-pay]').forEach((b) => b.addEventListener('click', async () => {
+        if (await confirmModal({ title: '¿Quitar este pago?', text: 'Úsalo solo si lo anotaste por error.', ok: 'Sí, quitarlo', danger: true })) {
+          await S.deletePayment(b.dataset.delPay);
+          toast('Pago quitado');
+          render();
+        }
+      }));
+    },
+  };
+}
+
+function viewPay(cardId, cutoff) {
+  const card = S.getCard(cardId);
+  if (!card) return notFound();
+  const st = B.statement(card, cutoff, data(), today());
+  return {
+    html: `${topbar('Registrar pago')}
+      <div class="panel">
+        <div class="row between">${cardDot(card)}<span class="muted">Corte del ${B.fmtDate(cutoff)}</span></div>
+        <p style="margin-top:.6rem">Te falta pagar <b>${B.fmtMoney(st.remaining)}</b></p>
+      </div>
+      <form id="f" style="margin-top:1.2rem">
+        <button type="button" class="btn ok" id="all">${icon('check')} Pagué todo (${B.fmtMoney(st.remaining)})</button>
+        <p class="center muted" style="margin:1.2rem 0 .8rem">— o anota otra cantidad —</p>
+        <label class="field" id="f-amount"><span class="label">¿Cuánto pagaste?</span>
+          <div class="money-input"><span>$</span><input type="text" inputmode="decimal" name="amount" placeholder="0.00" autocomplete="off"></div>
+          <div class="err">Escribe una cantidad válida, por ejemplo 1500 o 1500.50</div>
+        </label>
+        <div class="field" id="f-date"><span class="label">¿Cuándo pagaste?</span>
+          ${dateFieldHtml(today())}
+          <div class="err">Elige una fecha</div>
+        </div>
+        <button class="btn secondary" type="submit">Guardar pago</button>
+      </form>`,
+    mount(root) {
+      const f = root.querySelector('#f');
+      bindDateField(root);
+      const save = async (amount) => {
+        if (!f.date.value) { root.querySelector('#f-date').classList.add('error'); return; }
+        await S.savePayment({ cardId, cutoff, amount, date: f.date.value });
+        toast('Pago registrado', true);
+        back();
+      };
+      root.querySelector('#all').addEventListener('click', () => save(st.remaining));
+      f.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const amount = B.parseMoney(f.amount.value);
+        const field = root.querySelector('#f-amount');
+        if (!(amount > 0)) { field.classList.add('error'); f.amount.focus(); return; }
+        save(amount);
+      });
+    },
+  };
+}
+
+/** Formulario de gasto. Sirve para gasto normal y para compra a meses sin intereses. */
+function viewExpenseForm({ expenseId, msiId, cardId }) {
+  const d = data();
+  if (!d.cards.length) {
+    return {
+      html: `${topbar('Anotar gasto')}<div class="panel empty"><div class="ic-big">${icon('card')}</div>
+        <p>Primero agrega una tarjeta.</p><a class="btn" href="#/tarjeta-nueva">${icon('plus')} Agregar tarjeta</a></div>`,
+    };
+  }
+  const existing = expenseId ? S.getExpense(expenseId) : msiId ? S.getMsi(msiId) : null;
+  if ((expenseId || msiId) && !existing) return notFound();
+
+  const st = {
+    amount: existing ? (existing.amount / 100).toFixed(2).replace(/\.00$/, '') : '',
+    cardId: existing?.cardId || cardId || (d.cards.length === 1 ? d.cards[0].id : ''),
+    isMsi: !!msiId,
+    months: existing?.months || 12,
+    customMonths: existing?.months && !MONTH_OPTIONS.includes(existing.months),
+    desc: existing?.desc || '',
+    category: existing?.category || '',
+    date: existing?.date || today(),
+  };
+  const editing = !!existing;
+  const title = editing ? (st.isMsi ? 'Compra a meses' : 'Editar gasto') : 'Anotar gasto';
+
+  const catList = existing?.category && !d.categories.includes(existing.category) ? [...d.categories, existing.category] : d.categories;
+  const catChip = (c, on) => `<button type="button" class="choice" data-cat="${esc(c)}" aria-pressed="${on}">${esc(c)}</button>`;
+  const cardsHtml = d.cards.map((c) => `<button type="button" class="choice" data-card="${c.id}" aria-pressed="${c.id === st.cardId}">
+      <span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('');
+
+  return {
+    html: `${topbar(title)}
+      <form id="f" novalidate>
+        <label class="field" id="f-amount"><span class="label">${st.isMsi ? '¿Cuánto costó en total?' : '¿Cuánto gastaste?'}</span>
+          <div class="money-input"><span>$</span><input type="text" inputmode="decimal" name="amount" placeholder="0.00" value="${esc(st.amount)}" autocomplete="off"></div>
+          <div class="err">Escribe una cantidad válida, por ejemplo 350 o 350.50</div>
+        </label>
+
+        <div class="field" id="f-card"><span class="label">¿Con qué tarjeta?</span>
+          <div class="choices">${cardsHtml}</div>
+          <div class="err">Elige una tarjeta</div>
+        </div>
+
+        <div class="field"><span class="label">¿Cómo lo vas a pagar?</span>
+          <div class="segmented">
+            <button type="button" class="choice" data-type="normal" aria-pressed="${!st.isMsi}">De contado</button>
+            <button type="button" class="choice" data-type="msi" aria-pressed="${st.isMsi}">Meses sin intereses</button>
+          </div>
+        </div>
+
+        <div class="field" id="months-field" ${st.isMsi ? '' : 'hidden'}><span class="label">¿A cuántos meses?</span>
+          <div class="choices">
+            ${MONTH_OPTIONS.map((m) => `<button type="button" class="choice square" data-months="${m}" aria-pressed="${!st.customMonths && st.months === m}">${m}</button>`).join('')}
+            <button type="button" class="choice square" data-months="otro" aria-pressed="${st.customMonths}">Otro</button>
+          </div>
+          <div id="custom-months" ${st.customMonths ? '' : 'hidden'} style="margin-top:.6rem">
+            <input type="number" inputmode="numeric" min="2" max="60" name="customMonths" placeholder="Número de meses" value="${st.customMonths ? st.months : ''}">
+          </div>
+        </div>
+
+        <div class="field" id="f-cat"><span class="label">Categoría</span>
+          <div class="choices" id="cats">${catList.map((c) => catChip(c, c === st.category)).join('')}<button type="button" class="choice add" id="cat-new">${icon('plus')} Nueva</button></div>
+          <div class="err">Elige una categoría</div>
+        </div>
+
+        <label class="field"><span class="label">¿Qué compraste? <span class="muted small">(opcional)</span></span>
+          <input type="text" name="desc" value="${esc(st.desc)}" placeholder="Ej. Despensa de la semana" autocomplete="off">
+        </label>
+
+        <div class="field" id="f-date"><span class="label">¿Cuándo?</span>
+          <div class="choices" style="margin-bottom:.5rem">
+            <button type="button" class="choice" data-day="0">Hoy</button>
+            <button type="button" class="choice" data-day="-1">Ayer</button>
+          </div>
+          ${dateFieldHtml(st.date)}
+          <div class="err">Elige una fecha</div>
+        </div>
+
+        <div class="preview" id="preview" hidden></div>
+
+        <div class="section-actions">
+          <button class="btn" type="submit">Guardar</button>
+          ${editing ? '<button class="btn danger" type="button" id="del">Borrar</button>' : ''}
+        </div>
+      </form>`,
+    mount(root) {
+      const f = root.querySelector('#f');
+      const preview = root.querySelector('#preview');
+      const press = (sel, el) => root.querySelectorAll(sel).forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
+
+      const update = () => {
+        const card = S.getCard(st.cardId);
+        const amount = B.parseMoney(f.amount.value);
+        root.querySelector('#f-amount .label').textContent = st.isMsi ? '¿Cuánto costó en total?' : '¿Cuánto gastaste?';
+        root.querySelectorAll('[data-day]').forEach((b) => b.setAttribute('aria-pressed', String(B.addDays(today(), +b.dataset.day) === f.date.value)));
+        if (!card || !f.date.value) { preview.hidden = true; return; }
+        const cutoff = B.statementCutoffFor(card, f.date.value);
+        if (st.isMsi) {
+          const months = st.months;
+          if (!(months >= 2)) { preview.hidden = true; return; }
+          const sched = amount > 0 ? B.msiSchedule(card, { date: f.date.value, amount, months }) : null;
+          preview.innerHTML = sched
+            ? `${months} pagos de <b>${B.fmtMoney(sched[0].amount)}</b>.<br>El primero sale en el corte del ${B.fmtDate(sched[0].cutoff)} y el último en ${B.fmtMonth(sched[months - 1].cutoff)}.`
+            : `El primer pago sale en el corte del ${B.fmtDate(cutoff)}.`;
+        } else {
+          preview.innerHTML = `Entra en el corte del <b>${B.fmtDate(cutoff)}</b> y se paga antes del <b>${B.fmtDate(B.dueDateFor(card, cutoff))}</b>.`;
+        }
+        preview.hidden = false;
+      };
+
+      root.querySelectorAll('[data-card]').forEach((b) => b.addEventListener('click', () => {
+        st.cardId = b.dataset.card; press('[data-card]', b);
+        root.querySelector('#f-card').classList.remove('error'); update();
+      }));
+      root.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => {
+        st.isMsi = b.dataset.type === 'msi'; press('[data-type]', b);
+        root.querySelector('#months-field').hidden = !st.isMsi; update();
+      }));
+      root.querySelectorAll('[data-months]').forEach((b) => b.addEventListener('click', () => {
+        press('[data-months]', b);
+        const custom = b.dataset.months === 'otro';
+        root.querySelector('#custom-months').hidden = !custom;
+        if (custom) { f.customMonths.focus(); st.months = parseInt(f.customMonths.value, 10) || 0; }
+        else st.months = +b.dataset.months;
+        update();
+      }));
+      f.customMonths.addEventListener('input', () => { st.months = parseInt(f.customMonths.value, 10) || 0; update(); });
+      const bindCat = (b) => b.addEventListener('click', () => {
+        st.category = b.dataset.cat; press('[data-cat]', b);
+        root.querySelector('#f-cat').classList.remove('error');
+      });
+      root.querySelectorAll('[data-cat]').forEach(bindCat);
+      root.querySelector('#cat-new').addEventListener('click', async () => {
+        const name = await promptModal({ title: 'Nueva categoría', ok: 'Crear', validate: (v) => nameError(S.state.categories, v) });
+        if (name === null) return;
+        const r = await S.addCategory(name);
+        if (r.error) { toast(r.error); return; }
+        const tmp = document.createElement('div');
+        tmp.innerHTML = catChip(r.name, true);
+        const chip = tmp.firstElementChild;
+        root.querySelector('#cat-new').before(chip);
+        bindCat(chip);
+        st.category = r.name; press('[data-cat]', chip);
+        root.querySelector('#f-cat').classList.remove('error');
+      });
+      bindDateField(root);
+      root.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => setDateField(root, B.addDays(today(), +b.dataset.day))));
+      f.amount.addEventListener('input', () => { root.querySelector('#f-amount').classList.remove('error'); update(); });
+      f.date.addEventListener('change', update);
+      update();
+      if (!editing) setTimeout(() => f.amount.focus(), 150);
+
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const amount = B.parseMoney(f.amount.value);
+        let ok = true;
+        if (!(amount > 0)) { root.querySelector('#f-amount').classList.add('error'); ok = false; }
+        if (!st.cardId) { root.querySelector('#f-card').classList.add('error'); ok = false; }
+        if (!st.category) { root.querySelector('#f-cat').classList.add('error'); ok = false; }
+        if (!f.date.value) { root.querySelector('#f-date').classList.add('error'); ok = false; }
+        if (st.isMsi && !(st.months >= 2 && st.months <= 60)) { toast('Elige a cuántos meses'); ok = false; }
+        if (!ok) { root.querySelector('.error')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+
+        const item = { cardId: st.cardId, amount, category: st.category, desc: f.desc.value.trim(), date: f.date.value };
+        // Si cambió de tipo (contado <-> MSI), se borra de la lista anterior
+        if (expenseId && st.isMsi) await S.deleteExpense(expenseId);
+        if (msiId && !st.isMsi) await S.deleteMsi(msiId);
+        if (st.isMsi) await S.saveMsi({ ...item, months: st.months, ...(msiId ? { id: msiId } : {}) });
+        else await S.saveExpense({ ...item, ...(expenseId ? { id: expenseId } : {}) });
+        toast(editing ? 'Cambios guardados' : 'Gasto anotado', true);
+        back();
+      });
+
+      root.querySelector('#del')?.addEventListener('click', async () => {
+        if (await confirmModal({ title: st.isMsi ? '¿Borrar esta compra a meses?' : '¿Borrar este gasto?', text: 'No se puede deshacer.', ok: 'Sí, borrar', danger: true })) {
+          if (msiId) await S.deleteMsi(msiId); else await S.deleteExpense(expenseId);
+          toast('Borrado');
+          back();
+        }
+      });
+    },
+  };
+}
+
+function viewCardForm(id) {
+  const existing = id ? S.getCard(id) : null;
+  if (id && !existing) return notFound();
+  const st = {
+    color: existing?.color || COLORS[S.state.cards.length % COLORS.length],
+  };
+  const dayField = (name, label, val, hint = '') => `<div class="field"><span class="label">${label}</span>
+      <input type="hidden" name="${name}" value="${val}">
+      <button type="button" class="date-btn" data-dayfield="${name}" data-title="${esc(label)}"><span class="date-text">Día ${val}</span>${icon('calendar')}</button>
+      ${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
+
+  return {
+    html: `${topbar(existing ? 'Editar tarjeta' : 'Nueva tarjeta')}
+      <form id="f" novalidate>
+        <label class="field" id="f-name"><span class="label">Nombre de la tarjeta</span>
+          <input type="text" name="name" value="${esc(existing?.name || '')}" placeholder="Ej. BBVA Oro" autocomplete="off">
+          <div class="choices" style="margin-top:.5rem">${BANKS.map((b) => `<button type="button" class="choice" data-bank="${esc(b)}">${esc(b)}</button>`).join('')}</div>
+          <div class="err">Ponle un nombre a la tarjeta</div>
+        </label>
+
+        <label class="field"><span class="label">Últimos 4 números <span class="muted small">(opcional)</span></span>
+          <input type="text" name="last4" inputmode="numeric" value="${esc(existing?.last4 || '')}" placeholder="1234" autocomplete="off">
+          <div class="hint">Solo para reconocerla. Nunca escribas el número completo.</div>
+        </label>
+
+        <div class="field"><span class="label">Color</span>
+          <div class="swatches">${COLORS.map((c) => `<button type="button" class="swatch" data-color="${c}" style="background:${c}" aria-pressed="${c === st.color}" aria-label="Color"></button>`).join('')}</div>
+        </div>
+
+        ${dayField('cutoffDay', 'Día de corte', existing?.cutoffDay || 1)}
+        ${dayField('dueDay', 'Día límite de pago', existing?.dueDay || 20, 'Los dos vienen en tu estado de cuenta.')}
+
+        <div class="preview" id="preview"></div>
+
+        <div class="section-actions">
+          <button class="btn" type="submit">Guardar tarjeta</button>
+          ${existing ? '<button class="btn danger" type="button" id="del">Borrar tarjeta</button>' : ''}
+        </div>
+      </form>`,
+    mount(root) {
+      const f = root.querySelector('#f');
+      const preview = root.querySelector('#preview');
+      const update = () => {
+        const card = { cutoffDay: +f.cutoffDay.value, dueDay: +f.dueDay.value };
+        const cutoff = B.statementCutoffFor(card, today());
+        preview.innerHTML = `Por ejemplo: lo que compres del ${B.fmtDate(B.periodStart(card, cutoff))} al ${B.fmtDate(cutoff)} se paga antes del <b>${B.fmtDate(B.dueDateFor(card, cutoff))}</b>.`;
+      };
+      root.querySelectorAll('[data-bank]').forEach((b) => b.addEventListener('click', () => { f.name.value = b.dataset.bank; root.querySelector('#f-name').classList.remove('error'); }));
+      root.querySelectorAll('[data-color]').forEach((b) => b.addEventListener('click', () => {
+        st.color = b.dataset.color;
+        root.querySelectorAll('[data-color]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      }));
+      root.querySelectorAll('[data-dayfield]').forEach((btn) => btn.addEventListener('click', () => {
+        const input = f[btn.dataset.dayfield];
+        openDayPicker({
+          title: btn.dataset.title, current: +input.value,
+          onPick: (n) => { input.value = n; btn.querySelector('.date-text').textContent = `Día ${n}`; update(); },
+        });
+      }));
+      f.last4.addEventListener('input', () => { f.last4.value = f.last4.value.replace(/\D/g, '').slice(0, 4); });
+      update();
+
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = f.name.value.trim();
+        if (!name) { root.querySelector('#f-name').classList.add('error'); f.name.focus(); return; }
+        await S.saveCard({
+          ...(existing ? { id: existing.id } : { since: today() }),
+          name, last4: f.last4.value, color: st.color,
+          cutoffDay: +f.cutoffDay.value, dueDay: +f.dueDay.value,
+        });
+        toast('Tarjeta guardada', true);
+        back();
+      });
+
+      root.querySelector('#del')?.addEventListener('click', async () => {
+        if (await confirmModal({ title: `¿Borrar ${existing.name}?`, text: 'También se borran todos sus gastos, compras a meses y pagos. No se puede deshacer.', ok: 'Sí, borrar todo', danger: true })) {
+          await S.deleteCard(existing.id);
+          toast('Tarjeta borrada');
+          // Salta la pantalla de la tarjeta borrada (editar -> detalle -> lista)
+          if (navStack.length >= 3 && navStack[navStack.length - 3] === '#/tarjetas') back(2);
+          else location.replace('#/tarjetas');
+        }
+      });
+    },
+  };
+}
+
+let msiMode = 'tarjetas';
+
+function viewMsiList() {
+  const d = data();
+  const t = today();
+  const all = d.msi.map((m) => {
+    const card = S.getCard(m.cardId);
+    return card ? { m, card, p: B.msiProgress(card, m, t) } : null;
+  }).filter(Boolean);
+  const active = all.filter((x) => !x.p.finished).sort((a, b) => (a.p.lastCutoff < b.p.lastCutoff ? -1 : 1));
+  const done = all.filter((x) => x.p.finished);
+  const monthly = active.reduce((s, x) => s + (x.p.current ? x.p.current.amount : 0), 0);
+  const remaining = active.reduce((s, x) => s + x.p.remainingAmount, 0);
+
+  const row = ({ m, card, p }) => `
+    <a class="panel" href="#/msi/${m.id}/editar">
+      <div class="row between"><b style="font-size:1.1rem">${esc(m.desc || m.category || 'Compra')}</b>${cardDot(card)}</div>
+      <div style="margin-top:.4rem"><b>${B.fmtMoney(p.monthly)}</b> al mes · ${p.finished ? `${icon('check')} terminada` : `van <b>${p.billedCount} de ${m.months}</b>`}</div>
+      <div class="progress"><div style="width:${Math.round((p.billedCount / m.months) * 100)}%"></div></div>
+      ${p.finished
+        ? `<div class="small muted">Total ${B.fmtMoney(m.amount)} · compra del ${B.fmtDate(m.date, { year: true })}</div>`
+        : `<div class="small muted">Te faltan ${B.fmtMoney(p.remainingAmount)} (${p.remainingCount} pagos) · último pago en ${B.fmtMonth(p.lastDue)}</div>`}
+    </a>`;
+
+  const tableRows = all.map(({ m, card }) => B.msiTableRow(card, m, t))
+    .sort((a, b) => (a.purchase < b.purchase ? 1 : -1));
+  const table = `<div class="table-wrap"><table class="tbl">
+      <thead><tr><th>Concepto</th><th>Fecha de compra</th><th>MSI</th><th>Primer pago</th><th>Último pago</th><th class="num">Cargo total</th><th class="num">Pago del mes</th><th>Tarjeta</th></tr></thead>
+      <tbody>${tableRows.map((r) => `<tr class="${r.finished ? 'done' : ''}">
+        <td>${esc(r.concept)}</td><td>${B.fmtDateShort(r.purchase)}</td><td>${r.months} meses</td>
+        <td>${B.fmtDateShort(r.firstDue)}</td><td>${B.fmtDateShort(r.lastDue)}</td>
+        <td class="num">${B.fmtMoney(r.total)}</td><td class="num">${B.fmtMoney(r.monthly)}</td><td>${esc(r.card)}</td></tr>`).join('')}</tbody>
+    </table></div><p class="small muted" style="margin-top:.5rem">Desliza la tabla hacia los lados para ver todas las columnas.</p>`;
+  const toggle = `<div class="segmented" style="margin:.2rem 0 1rem">
+      <button class="choice" data-mode="tarjetas" aria-pressed="${msiMode === 'tarjetas'}">Tarjetas</button>
+      <button class="choice" data-mode="tabla" aria-pressed="${msiMode === 'tabla'}">Tabla</button></div>`;
+
+  return {
+    mount(root) {
+      root.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { msiMode = b.dataset.mode; render(); }));
+    },
+    html: `${topbar('Meses sin intereses')}
+      ${all.length ? toggle : ''}
+      ${all.length && msiMode === 'tabla' ? table : ''}
+      ${msiMode === 'tabla' && all.length ? '' : `
+      ${active.length ? `<div class="panel hero">
+          <div>Este mes se te cargan en total</div>
+          <div class="big-num">${B.fmtMoney(monthly)}</div>
+          <div class="small" style="opacity:.85">de ${active.length} compra(s) a meses. Te falta pagar ${B.fmtMoney(remaining)} en total.</div>
+        </div>
+        <h2>Activas</h2>${active.map(row).join('')}`
+        : `<div class="panel empty"><div class="ic-big">${icon('calendar')}</div><p>No tienes compras a meses activas.</p><p class="small">Cuando anotes un gasto, elige “Meses sin intereses”.</p></div>`}
+      ${done.length ? `<h2>Terminadas</h2>${done.map(row).join('')}` : ''}`}
+      ${d.cards.length ? `<a class="btn fab" href="#/gasto-nuevo?msi=1">${icon('plus')} Anotar compra a meses</a>` : ''}`,
+  };
+}
+
+function viewCategories(kind = 'gastos') {
+  const d = data();
+  const cfg = { title: 'Categorías de gastos', list: d.categories, state: () => S.state.categories, usage: S.categoryUsage, add: S.addCategory, rename: S.renameCategory, remove: S.deleteCategory,
+    intro: 'Son las opciones que ves al anotar un gasto.', one: 'gasto', none: 'Sin gastos',
+    keep: (n) => `Los ${n} gasto(s) que la usan no se borran; conservan su categoría pero ya no saldrá como opción.`, plain: 'Ya no saldrá como opción al anotar un gasto.' };
+  const rows = cfg.list.map((c) => {
+    const n = cfg.usage(c);
+    return `<div class="list-item">
+      <div class="grow"><b>${esc(c)}</b><div class="small muted">${n ? `${n} ${cfg.one}${n === 1 ? '' : 's'}` : cfg.none}</div></div>
+      <button type="button" class="icon-btn" data-rename="${esc(c)}" aria-label="Cambiar nombre de ${esc(c)}">${icon('pencil')}</button>
+      <button type="button" class="icon-btn" data-remove="${esc(c)}" aria-label="Quitar ${esc(c)}">${icon('trash')}</button>
+    </div>`;
+  }).join('');
+  return {
+    html: `${topbar(cfg.title)}
+      <p class="muted" style="margin-bottom:.8rem">${cfg.intro}</p>
+      <div class="panel">${rows || '<p class="muted">No hay categorías. Crea la primera.</p>'}</div>
+      <button class="btn" id="cat-add" style="margin-top:1rem">${icon('plus')} Nueva categoría</button>`,
+    mount(root) {
+      root.querySelector('#cat-add').addEventListener('click', async () => {
+        const name = await promptModal({ title: 'Nueva categoría', ok: 'Crear', validate: (v) => nameError(cfg.state(), v) });
+        if (name === null) return;
+        const r = await cfg.add(name);
+        if (r.error) toast(r.error); else { toast('Categoría creada', true); render(); }
+      });
+      root.querySelectorAll('[data-rename]').forEach((b) => b.addEventListener('click', async () => {
+        const old = b.dataset.rename;
+        const name = await promptModal({ title: 'Cambiar nombre', value: old, validate: (v) => nameError(cfg.state(), v, old) });
+        if (name === null) return;
+        const r = await cfg.rename(old, name);
+        if (r.error) toast(r.error); else { toast('Nombre cambiado', true); render(); }
+      }));
+      root.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', async () => {
+        const name = b.dataset.remove;
+        const n = cfg.usage(name);
+        if (await confirmModal({ title: `¿Quitar “${name}”?`, text: n ? cfg.keep(n) : cfg.plain, ok: 'Sí, quitar', danger: true })) {
+          await cfg.remove(name); toast('Categoría quitada'); render();
+        }
+      }));
+    },
+  };
+}
+
+function viewSettings() {
+  const s = data().settings;
+  const days = [1, 2, 3, 5, 7];
+  return {
+    html: `${topbar('Ajustes')}
+      <h2>Tamaño de letra</h2>
+      <div class="panel stack">
+        <div class="slider-row"><span class="a-small" aria-hidden="true">A</span>
+          <div class="range-wrap">          <input type="range" id="scale" min="0.85" max="1.55" step="0.1" value="${s.textScale}" aria-label="Tamaño de letra"><div class="ticks" aria-hidden="true">${'<i></i>'.repeat(8)}</div></div>
+          <span class="a-big" aria-hidden="true">A</span></div>
+        <p class="muted" style="margin:0">Así se verá el texto de la app. Mueve la barra para hacerlo más chico o más grande.</p>
+      </div>
+
+      <h2>Avisos en tu calendario</h2>
+      <div class="panel stack">
+        <p>El iPhone no deja que las apps web programen avisos. Mejor te genero un calendario con el corte y la fecha límite de cada tarjeta (12 meses) y el aviso ya viene incluido.</p>
+        <p><b>¿Cuántos días antes de la fecha límite?</b></p>
+        <div class="choices">${days.map((n) => `<button class="choice square" data-rdays="${n}" aria-pressed="${s.reminderDays === n}">${n}</button>`).join('')}</div>
+        <button class="btn" id="ics">${icon('calendar')} Agregar al calendario</button>
+        <p class="small muted">Al abrir el archivo, iOS te deja agregar los eventos. Si cambias una tarjeta o pasan los meses, vuelve a generarlo.</p>
+      </div>
+
+      <h2>Categorías</h2>
+      <a class="panel" href="#/categorias"><div class="row between"><span>Categorías de gastos</span><span class="chev">${icon('chevR')}</span></div></a>
+
+      <h2>Respaldo</h2>
+      <div class="panel stack">
+        <p>Guarda una copia de todos tus datos. Si cambias de celular, la recuperas aquí.</p>
+        <p class="small muted">Último respaldo: <b>${s.lastBackup ? B.fmtDate(s.lastBackup, { year: true }) : 'nunca'}</b></p>
+        <button class="btn" id="backup">${icon('save')} Guardar respaldo</button>
+        <button class="btn secondary" id="restore">${icon('folder')} Recuperar un respaldo</button>
+        <input type="file" id="restore-file" accept="application/json,.json" hidden>
+        <p class="small muted">Tip: al guardar, elige “Guardar en Archivos” para que quede en tu iCloud Drive.</p>
+      </div>
+
+      <p class="center small muted" style="margin-top:2rem">Odie Gastos · versión ${APP_VERSION}</p>`,
+    mount(root) {
+      const scale = root.querySelector('#scale');
+      const ticks = [...root.querySelectorAll('.ticks i')];
+    const mark = () => { const k = Math.round((+scale.value - +scale.min) / +scale.step); ticks.forEach((t, n) => t.classList.toggle('hide', n === k)); };
+    mark();
+    scale.addEventListener('input', () => { mark(); S.state.settings.textScale = +scale.value; applyScale(); });
+      scale.addEventListener('change', () => S.saveSettings({ textScale: +scale.value }));
+      root.querySelectorAll('[data-rdays]').forEach((b) => b.addEventListener('click', async () => {
+        await S.saveSettings({ reminderDays: +b.dataset.rdays }); render();
+      }));
+      root.querySelector('#ics').addEventListener('click', async () => {
+        if (!data().cards.length) { toast('Primero agrega una tarjeta'); return; }
+        try {
+          await N.shareFile('odie-gastos-calendario.ics', buildIcs(data(), today()), 'text/calendar');
+          toast('Calendario listo', true);
+        } catch (err) {
+          if (!/cancel|abort/i.test(String(err))) toast('No se pudo generar el calendario');
+        }
+      });
+      root.querySelector('#backup').addEventListener('click', async () => {
+        const json = JSON.stringify({ app: 'odie-gastos', exportedAt: new Date().toISOString(), ...S.state }, null, 2);
+        try {
+          await N.shareFile(`odie-gastos-respaldo-${today()}.json`, json, 'application/json');
+          await S.saveSettings({ lastBackup: today() });
+          render();
+          toast('Respaldo listo', true);
+        } catch (err) {
+          if (!/cancel|abort/i.test(String(err))) toast('No se pudo guardar el respaldo');
+        }
+      });
+      const fileInput = root.querySelector('#restore-file');
+      root.querySelector('#restore').addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', async () => {
+        const file = fileInput.files[0];
+        if (!file) return;
+        try {
+          const parsed = JSON.parse(await file.text());
+          if (!S.validateBackup(parsed)) throw new Error('formato');
+          const n = parsed.cards.length;
+          const ok = await confirmModal({
+            title: '¿Recuperar este respaldo?',
+            text: `Tiene ${n} tarjeta(s) y ${parsed.expenses.length + (parsed.msi || []).length} gasto(s). Lo que tienes ahora en la app se reemplaza.`,
+            ok: 'Sí, recuperar',
+          });
+          if (!ok) return;
+          delete parsed.app; delete parsed.exportedAt;
+          await S.replaceAll(parsed);
+          applyScale();
+          toast('Respaldo recuperado', true);
+          location.replace('#/');
+        } catch {
+          toast('Ese archivo no es un respaldo válido');
+        } finally {
+          fileInput.value = '';
+        }
+      });
+    },
+  };
+}
+
+function notFound() {
+  return { html: `${topbar('No encontrado')}<div class="panel empty"><p>Esto ya no existe.</p><a class="btn" href="#/">Ir al inicio</a></div>` };
+}
+
+// ---------- Router ----------
+
+function route() {
+  const hash = location.hash.replace(/^#/, '') || '/';
+  const [path, qs] = hash.split('?');
+  const q = new URLSearchParams(qs || '');
+  const p = path.split('/').filter(Boolean);
+
+  if (p.length === 0 || p[0] === 'gastos') return viewGastos();
+  if (p[0] === 'tarjetas') return viewCards();
+  if (p[0] === 'tarjeta-nueva') return viewCardForm();
+  if (p[0] === 'tarjeta' && p[2] === 'editar') return viewCardForm(p[1]);
+  if (p[0] === 'tarjeta' && p[2] === 'corte') return viewStatement(p[1], p[3]);
+  if (p[0] === 'tarjeta') return viewCard(p[1]);
+  if (p[0] === 'pagar') return viewPay(p[1], p[2]);
+  if (p[0] === 'gasto-nuevo') {
+    const v = viewExpenseForm({ cardId: q.get('card') });
+    if (q.get('msi')) { const m = v.mount; v.mount = (root) => { m?.(root); root.querySelector('[data-type="msi"]')?.click(); }; }
+    return v;
+  }
+  if (p[0] === 'gasto' && p[2] === 'editar') return viewExpenseForm({ expenseId: p[1] });
+  if (p[0] === 'msi' && p[2] === 'editar') return viewExpenseForm({ msiId: p[1] });
+  if (p[0] === 'msi') return viewMsiList();
+  if (p[0] === 'categorias') return viewCategories();
+  if (p[0] === 'ajustes') return viewSettings();
+  return notFound();
+}
+
+function render() {
+  const view = route();
+  app.innerHTML = view.html;
+  app.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => back()));
+  view.mount?.(app);
+}
+
+window.addEventListener('hashchange', () => {
+  trackNav();
+  document.getElementById('modal-root').innerHTML = '';
+  render();
+  window.scrollTo(0, 0);
+});
+
+function applyScale() {
+  document.documentElement.style.fontSize = `${20 * (S.state.settings.textScale || 1)}px`;
+}
+
+// ---------- Arranque ----------
+
+(async function start() {
+  await S.load();
+  applyScale();
+  if (!location.hash) location.replace('#/');
+  trackNav();
+  render();
+  N.onResume(render);
+  N.requestPersistentStorage();
+  N.registerServiceWorker();
+})();
+
+// Para pruebas desde la consola del navegador
+window.__miAyudante = { S, B };
+
+// Deslizar desde el borde izquierdo hacia la derecha = regresar (igual que el botón de la flecha).
+(() => {
+  let t = null;
+  const EDGE = 32, DIST = 70;
+  document.addEventListener('touchstart', (e) => {
+    const p = e.touches[0];
+    const open = document.getElementById('modal-root')?.children.length;
+    t = e.touches.length === 1 && p.clientX <= EDGE && !open && document.querySelector('[data-back]')
+      ? { x: p.clientX, y: p.clientY } : null;
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (!t) return;
+    const p = e.changedTouches[0], dx = p.clientX - t.x, dy = Math.abs(p.clientY - t.y);
+    t = null;
+    if (dx >= DIST && dy < dx * 0.6) back();
+  }, { passive: true });
+  document.addEventListener('touchcancel', () => { t = null; }, { passive: true });
+})();

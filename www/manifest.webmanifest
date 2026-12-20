@@ -1,0 +1,17 @@
+{
+  "name": "Odie Gastos",
+  "short_name": "Odie",
+  "description": "Tarjetas de crédito, gastos y meses sin intereses.",
+  "lang": "es-MX",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0F1719",
+  "theme_color": "#0F1719",
+  "icons": [
+    { "src": "img/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "img/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "img/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

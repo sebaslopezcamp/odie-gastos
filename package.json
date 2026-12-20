@@ -1,0 +1,11 @@
+{
+  "name": "odie-gastos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Odie Gastos: tarjetas de crédito y meses sin intereses, versión PWA para iPhone.",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "serve": "npx http-server www -p 8080 -c-1"
+  }
+}
