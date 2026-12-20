@@ -103,3 +103,56 @@ test('un pago de tarjeta sin cuenta de origen no mueve ningún saldo', () => {
   d.payments[0].fromAccountId = null;
   assert.equal(L.accountBalance(d.accounts[1], d), 345000);
 });
+
+import { shiftMonth, periodRange, rangeSummary, monthlySeries, yieldMonthly, filterMovements, movements } from '../www/js/ledger.js';
+
+const rep = {
+  accounts: [{ id: 'a', name: 'Nómina', type: 'debit', opening: 0 }, { id: 'n', name: 'Nu', type: 'yield', opening: 0 }],
+  cards: [{ id: 'c', name: 'LikeU' }], msi: [], payments: [],
+  expenses: [{ id: 'e1', cardId: 'c', date: '2026-02-03', amount: 30000, category: 'Shopping', desc: 'Zapatos' }],
+  txs: [
+    { id: '1', type: 'expense', accountId: 'a', amount: 10000, date: '2026-02-10', ts: 1, category: 'Groceries', payee: 'Costco', labels: ['Casa'] },
+    { id: '2', type: 'expense', accountId: 'a', amount: 5000, date: '2026-01-10', ts: 2, category: 'Groceries' },
+    { id: '3', type: 'income', accountId: 'a', amount: 90000, date: '2026-02-01', ts: 3, category: 'Wage, invoices' },
+    { id: '4', type: 'yield', accountId: 'n', amount: 800, date: '2026-02-15', ts: 4 },
+    { id: '5', type: 'yield', accountId: 'n', amount: 700, date: '2026-01-15', ts: 5 },
+    { id: '6', type: 'transfer', accountId: 'a', toAccountId: 'n', amount: 20000, date: '2026-02-05', ts: 6 },
+  ],
+};
+
+test('periodos: meses y años', () => {
+  assert.equal(shiftMonth('2026-01', -1), '2025-12');
+  assert.equal(shiftMonth('2026-11', 3), '2027-02');
+  const m = periodRange('mes', '2026-02');
+  assert.deepEqual([m.from, m.prev.from], ['2026-02-01', '2026-01-01']);
+  assert.equal(periodRange('anio', '2026').prev.to, '2025-12-31');
+  assert.equal(periodRange('todo').prev, null);
+});
+
+test('rangeSummary: separa categorías y comercios, ignora transferencias y rendimientos', () => {
+  const r = rangeSummary(rep, '2026-02-01', '2026-02-31');
+  assert.equal(r.expense, 40000);
+  assert.equal(r.income, 90000);
+  assert.equal(r.net, 50000);
+  assert.equal(r.categories[0].category, 'Shopping');
+  assert.deepEqual(r.payees.map((p) => p.payee).sort(), ['Costco', 'Zapatos']);
+});
+
+test('series mensuales de gasto y de rendimientos', () => {
+  const s = monthlySeries(rep, '2026-02', 3);
+  assert.deepEqual(s.map((x) => x.ym), ['2025-12', '2026-01', '2026-02']);
+  assert.deepEqual(s.map((x) => x.expense), [0, 5000, 40000]);
+  assert.deepEqual(yieldMonthly(rep, 'n', '2026-02', 2).map((x) => x.total), [700, 800]);
+  assert.equal(yieldMonthly(rep, 'a', '2026-02', 2).reduce((s2, x) => s2 + x.total, 0), 0);
+});
+
+test('filtros y búsqueda (sin importar acentos ni mayúsculas)', () => {
+  const all = movements(rep);
+  assert.equal(filterMovements(all, { q: 'costco' }).length, 1);
+  assert.equal(filterMovements(all, { q: 'nomina' }).length, 4);
+  assert.equal(filterMovements(all, { type: 'yield' }).length, 2);
+  assert.equal(filterMovements(all, { accountId: 'n' }).length, 3);
+  assert.equal(filterMovements(all, { label: 'Casa' }).length, 1);
+  assert.equal(filterMovements(all, { category: 'Groceries', from: '2026-02-01' }).length, 1);
+  assert.equal(filterMovements(all, {}).length, all.length);
+});

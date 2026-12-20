@@ -278,15 +278,18 @@ function movRow(m, accountId = null) {
   </a>`;
 }
 
+const MES3 = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+/** "2026-08-27" → "27-AGO-2026" */
+const dayHead = (iso) => `${iso.slice(8, 10)}-${MES3[Number(iso.slice(5, 7)) - 1]}-${iso.slice(0, 4)}`;
+
 /** Movimientos agrupados por día. */
 function movGroups(list, accountId = null) {
   let html = '';
   let last = '';
-  const thisYear = today().slice(0, 4);
   for (const m of list) {
     if (m.date !== last) {
       if (last) html += '</div>';
-      html += `<div class="date-head">${B.fmtDate(m.date, { weekday: true, year: m.date.slice(0, 4) !== thisYear })}</div><div class="panel tight">`;
+      html += `<div class="date-head">${dayHead(m.date)}</div><div class="panel tight">`;
       last = m.date;
     }
     html += movRow(m, accountId);
@@ -360,7 +363,7 @@ function viewHome() {
       <div class="row between"><span>${esc(c.category)}</span><b>${B.fmtMoney(c.total)}</b></div>
       <div class="bar"><div style="width:${Math.max(3, Math.round((c.total / max) * 100))}%"></div></div>
     </div>`).join('');
-  const month = `<h2>${B.fmtMonth(t).replace(/^./, (c) => c.toUpperCase())}</h2>
+  const month = `<div class="row between"><h2>${B.fmtMonth(t).replace(/^./, (c) => c.toUpperCase())}</h2><a href="#/reportes" class="link-btn">Ver reportes ${icon('chevR')}</a></div>
     <div class="panel">
       <div class="row between">
         <div><div class="small muted">Gastado</div><div class="big-num">${B.fmtMoney(ms.expense)}</div></div>
@@ -391,17 +394,170 @@ function viewHome() {
 
 let movLimit = 60;
 
-function viewMovements() {
-  const all = L.movements(data());
-  const list = all.slice(0, movLimit);
+let mf = { q: '', type: '', acc: '', cat: '', label: '', from: '', to: '' };
+let mfOpen = false;
+let mfSeen = '';
+const mfActive = () => ['type', 'acc', 'cat', 'label', 'from', 'to'].filter((k) => mf[k]).length;
+
+function viewMovements(q) {
+  const d = data();
+  // Al llegar desde un reporte (con filtros en la dirección) se aplican una sola vez
+  if (q && [...q.keys()].length && location.hash !== mfSeen) {
+    mf = { q: '', type: '', acc: '', cat: '', label: '', from: '', to: '', ...Object.fromEntries(q) };
+    mfOpen = mfActive() > 0;
+    movLimit = 60;
+  }
+  // Si venías de un reporte (filtros en la dirección) y tocas la pestaña Movimientos, se empieza limpio
+  else if (mfSeen.includes('?') && !location.hash.includes('?')) { mf = { q: '', type: '', acc: '', cat: '', label: '', from: '', to: '' }; mfOpen = false; movLimit = 60; }
+  mfSeen = location.hash;
+  const all = L.movements(d);
+  const cats = [...new Set([...d.categories, ...all.map((m) => m.category).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'es'));
+  const sel = (name, value, items, first) => `<select data-f="${name}"><option value="">${first}</option>${items.map(([v, l]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+
+  const panel = () => `<div class="panel stack" id="fpanel" ${mfOpen ? '' : 'hidden'}>
+      ${sel('type', mf.type, [['expense', 'Gastos'], ['income', 'Ingresos'], ['transfer', 'Transferencias'], ['yield', 'Rendimientos'], ['cardpay', 'Pagos de tarjeta'], ['adjust', 'Ajustes']], 'Todos los tipos')}
+      ${sel('acc', mf.acc, d.accounts.map((a) => [a.id, a.archived ? `${a.name} (archivada)` : a.name]), 'Todas las cuentas')}
+      ${sel('cat', mf.cat, cats.map((c) => [c, c]), 'Todas las categorías')}
+      ${sel('label', mf.label, d.labels.map((l) => [l, l]), 'Todas las etiquetas')}
+      <div class="row" style="gap:.5rem"><input type="date" data-f="from" value="${esc(mf.from)}" aria-label="Desde"><input type="date" data-f="to" value="${esc(mf.to)}" aria-label="Hasta"></div>
+      <button class="btn ghost" id="fclear">Limpiar filtros</button>
+    </div>`;
+
+  const listHtml = () => {
+    const f = { q: mf.q, type: mf.type, accountId: mf.acc, category: mf.cat, label: mf.label, from: mf.from, to: mf.to };
+    const res = L.filterMovements(all, f);
+    const filtering = mf.q || mfActive();
+    const shown = res.slice(0, movLimit);
+    let info = '';
+    if (filtering) {
+      const e = res.filter((m) => m.type === 'expense').reduce((s, m) => s + m.amount, 0);
+      const i = res.filter((m) => m.type === 'income').reduce((s, m) => s + m.amount, 0);
+      info = `<div class="small muted" style="margin:.6rem .2rem 0">${res.length} movimiento(s)${e ? ` · gastos ${B.fmtMoney(e)}` : ''}${i ? ` · ingresos ${B.fmtMoney(i)}` : ''}</div>`;
+    }
+    if (!all.length) return `<div class="panel empty"><div class="ic-big">${icon('list')}</div><p>Todavía no hay movimientos.</p>
+        <a class="btn" href="#/mov-nuevo" style="margin-top:1rem">${icon('plus')} Anotar el primero</a></div>`;
+    if (!res.length) return `${info}<div class="panel empty"><p>No hay movimientos con esa búsqueda.</p></div>`;
+    return `${info}${movGroups(shown)}${res.length > movLimit ? `<button class="btn secondary" id="more" style="margin-top:1rem">Ver más (${res.length - movLimit} restantes)</button>` : ''}`;
+  };
+
   return {
     tab: 'mov',
-    html: `${topbar('Movimientos', { backBtn: false })}
-      ${all.length ? movGroups(list) : `<div class="panel empty"><div class="ic-big">${icon('list')}</div><p>Todavía no hay movimientos.</p>
-        <a class="btn" href="#/mov-nuevo" style="margin-top:1rem">${icon('plus')} Anotar el primero</a></div>`}
-      ${all.length > movLimit ? `<button class="btn secondary" id="more" style="margin-top:1rem">Ver más (${all.length - movLimit} restantes)</button>` : ''}`,
+    html: `${topbar('Movimientos', { backBtn: false, right: `<a class="icon-btn" href="#/reportes" aria-label="Reportes">${icon('chart')}</a>` })}
+      <div class="row" style="gap:.5rem;margin-bottom:.6rem">
+        <input type="search" id="q" placeholder="Buscar comercio, nota, categoría…" value="${esc(mf.q)}" autocomplete="off" enterkeyhint="search">
+        <button class="choice" id="ftoggle" aria-pressed="${mfActive() > 0}" style="flex:none">Filtros${mfActive() ? ` (${mfActive()})` : ''}</button>
+      </div>
+      <div id="panel-wrap">${panel()}</div>
+      <div id="mlist">${listHtml()}</div>`,
     mount(root) {
-      root.querySelector('#more')?.addEventListener('click', () => { movLimit += 100; render(); });
+      const redraw = () => {
+        root.querySelector('#mlist').innerHTML = listHtml();
+        const t = root.querySelector('#ftoggle');
+        t.textContent = `Filtros${mfActive() ? ` (${mfActive()})` : ''}`;
+        t.setAttribute('aria-pressed', String(mfActive() > 0));
+        wireList();
+      };
+      const wireList = () => root.querySelector('#more')?.addEventListener('click', () => { movLimit += 100; redraw(); });
+      wireList();
+      root.querySelector('#q').addEventListener('input', (e) => { mf.q = e.target.value; movLimit = 60; redraw(); });
+      root.querySelector('#ftoggle').addEventListener('click', () => {
+        mfOpen = !mfOpen;
+        root.querySelector('#fpanel').hidden = !mfOpen;
+      });
+      root.querySelectorAll('[data-f]').forEach((el) => el.addEventListener('change', () => { mf[el.dataset.f] = el.value; movLimit = 60; redraw(); }));
+      root.querySelector('#fclear').addEventListener('click', () => {
+        mf = { ...mf, type: '', acc: '', cat: '', label: '', from: '', to: '' };
+        root.querySelectorAll('[data-f]').forEach((el) => { el.value = ''; });
+        redraw();
+      });
+    },
+  };
+}
+
+// ---------- Reportes ----------
+
+let rp = { kind: 'mes', anchor: null };
+
+function viewReports() {
+  const d = data();
+  const t = today();
+  const nowAnchor = (k) => (k === 'anio' ? t.slice(0, 4) : t.slice(0, 7));
+  if (!rp.anchor && rp.kind !== 'todo') rp.anchor = nowAnchor(rp.kind);
+  const { kind, anchor } = rp;
+  const r = L.periodRange(kind, anchor);
+  const cur = L.rangeSummary(d, r.from, r.to);
+  const prev = r.prev ? L.rangeSummary(d, r.prev.from, r.prev.to) : null;
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const label = kind === 'todo' ? 'Todo el historial' : kind === 'anio' ? anchor : cap(B.fmtMonth(`${anchor}-01`));
+  const step = (n) => (kind === 'anio' ? String(Number(anchor) + n) : L.shiftMonth(anchor, n));
+  const atNow = kind !== 'todo' && anchor >= nowAnchor(kind);
+
+  const delta = (now, before) => {
+    if (!prev || !before) return '';
+    const diff = now - before;
+    if (diff === 0) return '<span class="muted small">igual que el periodo anterior</span>';
+    return `<span class="small ${diff > 0 ? 'neg-text' : 'pos-text'}">${diff > 0 ? '▲' : '▼'} ${B.fmtMoney(Math.abs(diff))} vs. periodo anterior</span>`;
+  };
+  const total = cur.expense || 1;
+  const lastDay = kind === 'mes' ? `${anchor}-${String(new Date(Number(anchor.slice(0, 4)), Number(anchor.slice(5)), 0).getDate()).padStart(2, '0')}` : kind === 'anio' ? `${anchor}-12-31` : '';
+  const drill = (extra) => `#/movimientos?${new URLSearchParams({ from: kind === 'todo' ? '' : r.from, to: lastDay, ...extra })}`;
+  const catRows = cur.categories.map((c) => `<a class="rep-row" href="${drill({ type: 'expense', cat: c.category })}">
+      <div class="row between"><span>${esc(c.category)}</span><span><b>${B.fmtMoney(c.total)}</b> <span class="muted small">${Math.round((c.total / total) * 100)}%</span></span></div>
+      <div class="bar"><div style="width:${Math.max(2, Math.round((c.total / (cur.categories[0].total || 1)) * 100))}%"></div></div></a>`).join('');
+  const payRows = cur.payees.slice(0, 5).map((p) => `<div class="row between"><span>${esc(p.payee)}</span><b>${B.fmtMoney(p.total)}</b></div>`).join('');
+
+  // Gráfica: 12 meses (el del periodo, o el año completo)
+  const endYm = kind === 'anio' ? `${anchor}-12` : kind === 'mes' ? anchor : t.slice(0, 7);
+  const series = L.monthlySeries(d, endYm, 12);
+  const maxV = Math.max(1, ...series.flatMap((s) => [s.expense, s.income]));
+  const W = 340, H = 120, bw = W / 12;
+  const bars = series.map((s, i) => {
+    const he = Math.round((s.expense / maxV) * (H - 4)), hi = Math.round((s.income / maxV) * (H - 4));
+    const hot = kind === 'mes' && s.ym === anchor;
+    return `<g ${hot ? '' : 'opacity=".85"'}><rect x="${i * bw + 3}" y="${H - he}" width="${bw / 2 - 3}" height="${he}" rx="2" fill="${hot ? 'var(--warn)' : 'var(--danger)'}"/><rect x="${i * bw + bw / 2}" y="${H - hi}" width="${bw / 2 - 3}" height="${hi}" rx="2" fill="var(--ok-solid)"/></g>
+      <text x="${i * bw + bw / 2}" y="${H + 14}" text-anchor="middle" fill="var(--ink-2)" font-size="9">${B.fmtMonth(`${s.ym}-01`).slice(0, 3)}</text>`;
+  }).join('');
+  const chart = `<div class="panel"><b>Últimos 12 meses</b>
+      <svg viewBox="0 0 ${W} ${H + 20}" width="100%" role="img" aria-label="Gastos e ingresos por mes">${bars}</svg>
+      <div class="small muted"><span style="color:var(--danger)">■</span> Gastos &nbsp; <span style="color:var(--ok-solid)">■</span> Ingresos</div></div>`;
+
+  // Rendimientos
+  const yAccs = d.accounts.filter((a) => a.type === 'yield');
+  const yieldBlock = yAccs.length ? `<h2>Rendimientos</h2>${yAccs.map((a) => {
+    const inPeriod = L.yieldTotal(a, d, { from: r.from, to: r.to });
+    const all = L.yieldTotal(a, d);
+    if (!all) return '';
+    const ys = L.yieldMonthly(d, a.id, endYm, 12);
+    const my = Math.max(1, ...ys.map((x) => x.total));
+    const yb = ys.map((s, i) => { const h = Math.round((s.total / my) * 40); return `<rect x="${i * bw + 4}" y="${44 - h}" width="${bw - 8}" height="${h}" rx="2" fill="var(--primary)"/>`; }).join('');
+    return `<div class="panel"><div class="row between"><b>${esc(a.name)}</b><span class="muted small">${kind === 'todo' ? 'En total' : 'En el periodo'}: <b>${B.fmtMoney(inPeriod)}</b></span></div>
+      <svg viewBox="0 0 ${W} 46" width="100%" role="img" aria-label="Rendimientos por mes de ${esc(a.name)}">${yb}</svg>
+      <div class="small muted">Acumulado histórico: ${B.fmtMoney(all)}</div></div>`;
+  }).join('')}` : '';
+
+  return {
+    html: `${topbar('Reportes')}
+      <div class="segmented3">${[['mes', 'Mes'], ['anio', 'Año'], ['todo', 'Todo']].map(([k, v]) => `<button class="choice" data-kind="${k}" aria-pressed="${k === kind}">${v}</button>`).join('')}</div>
+      ${kind === 'todo' ? `<h2 style="text-align:center">${label}</h2>` : `<div class="row between" style="margin:.8rem 0">
+        <button class="icon-btn" data-step="-1" aria-label="Anterior">${icon('chevL')}</button><b style="font-size:1.2rem">${label}</b>
+        <button class="icon-btn" data-step="1" aria-label="Siguiente" ${atNow ? 'disabled' : ''}>${icon('chevR')}</button></div>`}
+      <div class="panel">
+        <div class="small muted">Gastado</div><div class="big-num">${B.fmtMoney(cur.expense)}</div>${delta(cur.expense, prev?.expense)}
+        <div class="row between" style="margin-top:.8rem"><span class="muted">Ingresos</span><b class="pos-text">${B.fmtMoney(cur.income)}</b></div>
+        <div class="row between"><span class="muted">Diferencia</span><b class="${cur.net < 0 ? 'neg-text' : 'pos-text'}">${cur.net < 0 ? '−' : ''}${B.fmtMoney(Math.abs(cur.net))}</b></div>
+      </div>
+      <h2>Gasto por categoría</h2>
+      ${catRows ? `<div class="panel stack">${catRows}</div>` : '<div class="panel empty"><p>No hay gastos en este periodo.</p></div>'}
+      ${payRows ? `<h2>Donde más gastas</h2><div class="panel stack">${payRows}</div>` : ''}
+      ${chart}
+      ${yieldBlock}
+      <p class="small muted center" style="margin-top:1rem">Las compras a meses sin intereses cuentan completas el día de la compra. Los pagos de tarjeta no cuentan como gasto.</p>`,
+    mount(root) {
+      root.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => {
+        rp = { kind: b.dataset.kind, anchor: b.dataset.kind === 'todo' ? null : nowAnchor(b.dataset.kind) };
+        render();
+      }));
+      root.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => { rp.anchor = step(Number(b.dataset.step)); render(); }));
     },
   };
 }
@@ -1517,8 +1673,11 @@ function route() {
   const q = new URLSearchParams(qs || '');
   const p = path.split('/').filter(Boolean);
 
+  // Los filtros de Movimientos solo se conservan mientras estás ahí o editando uno de sus movimientos
+  if (p[0] !== 'movimientos' && p[0] !== 'mov') { mf = { q: '', type: '', acc: '', cat: '', label: '', from: '', to: '' }; mfOpen = false; mfSeen = ''; movLimit = 60; }
   if (p.length === 0 || p[0] === 'gastos') return viewHome();
-  if (p[0] === 'movimientos') return viewMovements();
+  if (p[0] === 'movimientos') return viewMovements(q);
+  if (p[0] === 'reportes') return viewReports();
   if (p[0] === 'cuentas' || p[0] === 'tarjetas') return viewAccounts();
   if (p[0] === 'cuenta-nueva') return viewAccountForm();
   if (p[0] === 'cuenta' && p[2] === 'editar') return viewAccountForm(p[1]);

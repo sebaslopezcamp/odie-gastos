@@ -20,6 +20,11 @@ y guárdalo en Archivos / iCloud Drive. También sirve un respaldo de Odie para 
 Ajustes → **Importar historial de Wallet**. Se elige el CSV exportado desde Wallet; el archivo se procesa dentro del teléfono y no se sube a ningún lado.
 Las transferencias se unen solas, las entradas sueltas en cuentas con rendimiento quedan como rendimientos, y al volver a importar solo se agrega lo nuevo.
 
+## Reportes y búsqueda
+
+Desde Inicio o Movimientos: gasto por mes, año o todo el historial, por categoría y comercio, comparado con el periodo anterior, gráfica de 12 meses y
+evolución de rendimientos. En Movimientos se puede buscar y filtrar por tipo, cuenta, categoría, etiqueta y fechas.
+
 ## Avisos
 
 No hay avisos: iOS no deja que las apps web programen notificaciones sin un servidor. La pantalla principal muestra qué tarjeta

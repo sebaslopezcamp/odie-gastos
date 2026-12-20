@@ -152,3 +152,92 @@ export function monthSummary(data, ym) {
 }
 
 export const monthOf = (dateISO) => dateISO.slice(0, 7);
+
+// ---------- Reportes y búsqueda ----------
+
+/** Suma `n` meses (puede ser negativo) a "YYYY-MM". */
+export function shiftMonth(ym, n) {
+  const [y, m] = ym.split('-').map(Number);
+  const t = y * 12 + (m - 1) + n;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Rango de fechas de un periodo. kind: 'mes' (anchor "YYYY-MM"), 'anio' (anchor "YYYY") o 'todo'.
+ * Devuelve { from, to, prev } donde prev es el periodo anterior (o null en 'todo').
+ */
+export function periodRange(kind, anchor) {
+  if (kind === 'anio') {
+    const y = Number(anchor);
+    const r = (yy) => ({ from: `${yy}-01-01`, to: `${yy}-12-31` });
+    return { ...r(y), prev: r(y - 1) };
+  }
+  if (kind === 'todo') return { from: '0000-00-00', to: '9999-99-99', prev: null };
+  const r = (ym) => ({ from: `${ym}-01`, to: `${ym}-31` });
+  return { ...r(anchor), prev: r(shiftMonth(anchor, -1)) };
+}
+
+/** Gastado, ingresado, gasto por categoría y por comercio entre dos fechas (incluidas). */
+export function rangeSummary(data, from, to) {
+  let expense = 0, income = 0, count = 0;
+  const byCat = new Map(), byPayee = new Map();
+  for (const m of movements(data)) {
+    if (m.date < from || m.date > to) continue;
+    if (m.type === 'expense') {
+      expense += m.amount; count++;
+      const c = m.category || 'Sin categoría';
+      byCat.set(c, (byCat.get(c) || 0) + m.amount);
+      const p = m.payee || (m.kind !== 'tx' ? m.title : '');
+      if (p) byPayee.set(p, (byPayee.get(p) || 0) + m.amount);
+    } else if (m.type === 'income') income += m.amount;
+  }
+  const rank = (map, k) => [...map].map(([name, total]) => ({ [k]: name, total })).sort((a, b) => b.total - a.total);
+  return { expense, income, net: income - expense, count, categories: rank(byCat, 'category'), payees: rank(byPayee, 'payee') };
+}
+
+/** Gasto e ingreso por mes, de `n` meses terminando en `endYm`. */
+export function monthlySeries(data, endYm, n = 12) {
+  const first = shiftMonth(endYm, -(n - 1));
+  const rows = Array.from({ length: n }, (_, i) => ({ ym: shiftMonth(first, i), expense: 0, income: 0 }));
+  const idx = new Map(rows.map((r, i) => [r.ym, i]));
+  for (const m of movements(data)) {
+    const i = idx.get(m.date.slice(0, 7));
+    if (i === undefined) continue;
+    if (m.type === 'expense') rows[i].expense += m.amount;
+    else if (m.type === 'income') rows[i].income += m.amount;
+  }
+  return rows;
+}
+
+/** Rendimientos por mes (de una cuenta, o de todas si accountId es null). */
+export function yieldMonthly(data, accountId, endYm, n = 12) {
+  const first = shiftMonth(endYm, -(n - 1));
+  const rows = Array.from({ length: n }, (_, i) => ({ ym: shiftMonth(first, i), total: 0 }));
+  const idx = new Map(rows.map((r, i) => [r.ym, i]));
+  for (const t of data.txs || []) {
+    if (t.type !== 'yield' || (accountId && t.accountId !== accountId)) continue;
+    const i = idx.get(t.date.slice(0, 7));
+    if (i !== undefined) rows[i].total += t.amount;
+  }
+  return rows;
+}
+
+const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Filtra la lista unificada. f: { q, type, accountId, category, label, from, to } (lo vacío no filtra). */
+export function filterMovements(list, f = {}) {
+  const q = fold(f.q).trim();
+  return list.filter((m) => {
+    if (f.type && m.type !== f.type) return false;
+    if (f.accountId && m.accountId !== f.accountId && m.toAccountId !== f.accountId) return false;
+    if (f.category && m.category !== f.category) return false;
+    if (f.label && !(m.labels || []).includes(f.label)) return false;
+    if (f.from && m.date < f.from) return false;
+    if (f.to && m.date > f.to) return false;
+    if (q) {
+      const hay = fold([m.title, m.sub, m.category, m.note, m.payee, ...(m.labels || [])].join(' '));
+      if (!q.split(/\s+/).every((w) => hay.includes(w))) return false;
+    }
+    return true;
+  });
+}
