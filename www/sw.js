@@ -1,6 +1,8 @@
 // Modo sin conexión: guarda la app en el teléfono para que abra aunque no haya internet.
-// Sube el número de VERSION cuando publiques cambios para que el teléfono baje lo nuevo.
-const VERSION = 'odie-gastos-v3';
+// Con internet siempre pide los archivos frescos (sin usar la caché de 10 minutos de GitHub Pages);
+// si no hay internet o tarda más de 4 segundos, usa la copia guardada.
+// Sube el número de VERSION cuando agregues o quites archivos de la lista.
+const VERSION = 'odie-gastos-v4';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/billing.js', 'js/categories.js', 'js/icons.js', 'js/native.js', 'js/store.js',
@@ -8,7 +10,8 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: 'reload' = ir a internet, sin tomar copias viejas del navegador
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -17,15 +20,19 @@ self.addEventListener('activate', (e) => {
       .then(() => self.clients.claim()));
 });
 
-// Primero lo guardado (rápido); en segundo plano se baja la versión nueva para la próxima vez.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(
-    caches.match(e.request, { ignoreSearch: true }).then((hit) => {
-      const net = fetch(e.request).then((res) => {
-        if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
-        return res;
-      }).catch(() => hit);
-      return hit || net;
-    }));
+  e.respondWith((async () => {
+    const cache = await caches.open(VERSION);
+    const fresh = fetch(new Request(e.request.url, { cache: 'no-cache' })).then(async (res) => {
+      if (res.ok) await cache.put(e.request, res.clone());
+      return res;
+    });
+    e.waitUntil(fresh.catch(() => {}));
+    try {
+      return await Promise.race([fresh, new Promise((_, reject) => setTimeout(reject, 4000))]);
+    } catch {
+      return (await cache.match(e.request, { ignoreSearch: true })) || fresh.catch(() => Response.error());
+    }
+  })());
 });
