@@ -491,6 +491,10 @@ function viewReports() {
   const label = kind === 'todo' ? 'Todo el historial' : kind === 'anio' ? anchor : cap(B.fmtMonth(`${anchor}-01`));
   const step = (n) => (kind === 'anio' ? String(Number(anchor) + n) : L.shiftMonth(anchor, n));
   const atNow = kind !== 'todo' && anchor >= nowAnchor(kind);
+  // No se puede ir más atrás del primer movimiento registrado
+  const firstDate = L.movements(d).reduce((m, x) => (!m || x.date < m ? x.date : m), '');
+  const firstAnchor = firstDate ? (kind === 'anio' ? firstDate.slice(0, 4) : firstDate.slice(0, 7)) : '';
+  const atStart = !firstDate || anchor <= firstAnchor;
 
   const delta = (now, before) => {
     if (!prev || !before) return '';
@@ -539,7 +543,7 @@ function viewReports() {
     html: `${topbar('Reportes')}
       <div class="segmented3">${[['mes', 'Mes'], ['anio', 'Año'], ['todo', 'Todo']].map(([k, v]) => `<button class="choice" data-kind="${k}" aria-pressed="${k === kind}">${v}</button>`).join('')}</div>
       ${kind === 'todo' ? `<h2 style="text-align:center">${label}</h2>` : `<div class="row between" style="margin:.8rem 0">
-        <button class="icon-btn" data-step="-1" aria-label="Anterior">${icon('chevL')}</button><b style="font-size:1.2rem">${label}</b>
+        <button class="icon-btn" data-step="-1" aria-label="Anterior" ${atStart ? 'disabled' : ''}>${icon('chevL')}</button><b style="font-size:1.2rem">${label}</b>
         <button class="icon-btn" data-step="1" aria-label="Siguiente" ${atNow ? 'disabled' : ''}>${icon('chevR')}</button></div>`}
       <div class="panel">
         <div class="small muted">Gastado</div><div class="big-num">${B.fmtMoney(cur.expense)}</div>${delta(cur.expense, prev?.expense)}
