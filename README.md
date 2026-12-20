@@ -15,6 +15,11 @@ tarjetas de crédito (cortes, fechas límite y meses sin intereses).
 Todo se guarda en el teléfono (IndexedDB + localStorage). No hay nube. Haz un **respaldo** desde Ajustes de vez en cuando
 y guárdalo en Archivos / iCloud Drive. También sirve un respaldo de Odie para Android: trae tarjetas, gastos y categorías.
 
+## Importar de Wallet
+
+Ajustes → **Importar historial de Wallet**. Se elige el CSV exportado desde Wallet; el archivo se procesa dentro del teléfono y no se sube a ningún lado.
+Las transferencias se unen solas, las entradas sueltas en cuentas con rendimiento quedan como rendimientos, y al volver a importar solo se agrega lo nuevo.
+
 ## Avisos
 
 No hay avisos: iOS no deja que las apps web programen notificaciones sin un servidor. La pantalla principal muestra qué tarjeta

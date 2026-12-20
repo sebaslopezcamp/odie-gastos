@@ -179,3 +179,25 @@ export function deletePayment(id) { state.payments = state.payments.filter((p) =
 export const getCard = (id) => state.cards.find((c) => c.id === id);
 export const getExpense = (id) => state.expenses.find((e) => e.id === id);
 export const getMsi = (id) => state.msi.find((m) => m.id === id);
+
+// ---------- Importación (una sola escritura) ----------
+
+/** Agrega de golpe lo que armó el importador. Crea las categorías y etiquetas que falten. */
+export async function importBatch({ txs = [], expenses = [], categories = [], labels = [] }) {
+  const missing = (list, names) => {
+    const have = new Set(list.map((x) => x.toLocaleLowerCase('es')));
+    return [...new Set(names)].filter((n) => n && !have.has(n.toLocaleLowerCase('es')));
+  };
+  for (const c of missing(state.categories, categories)) state.categories = insertCategory(state.categories, c);
+  state.labels = [...state.labels, ...missing(state.labels, labels)].sort((a, b) => a.localeCompare(b, 'es'));
+  const now = Date.now();
+  for (const t of txs) state.txs.push({ ...t, id: uid(), ts: t.ts || now });
+  for (const e of expenses) state.expenses.push({ ...e, id: uid(), ts: e.ts || now });
+  await persist();
+}
+
+export function setOpening(accountId, opening) {
+  const a = getAccount(accountId);
+  if (a) a.opening = opening;
+  return persist();
+}

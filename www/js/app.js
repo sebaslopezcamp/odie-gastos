@@ -1,6 +1,7 @@
 import * as S from './store.js';
 import * as B from './billing.js';
 import * as L from './ledger.js';
+import * as W from './wallet-import.js';
 import * as N from './native.js';
 import { icon } from './icons.js';
 import { nameError } from './categories.js';
@@ -1305,14 +1306,129 @@ function viewCategories(kind = 'gastos') {
   };
 }
 
+// ---------- Importar historial de Wallet ----------
+
+let imp = null; // { rows, skipped, accounts:[{name,count,first,last}], choice:{}, done:null }
+
+function viewImport() {
+  const d = data();
+  const fmt = (ts) => B.fmtDate(new Date(ts).toISOString().slice(0, 10), { year: true });
+  let body;
+
+  if (imp?.done) {
+    const { counts, accountIds } = imp.done;
+    const lines = Object.entries(counts).map(([k, v]) => `<div class="row between"><span>${esc(k.charAt(0).toUpperCase() + k.slice(1))}</span><b>${v}</b></div>`).join('');
+    const accs = accountIds.map((id) => S.getAccount(id)).filter(Boolean);
+    body = `<div class="panel stack"><b>Listo, ya quedó importado</b>${lines || '<span class="muted">No había nada nuevo que importar.</span>'}</div>
+      ${accs.length ? `<h2>Saldos reales</h2>
+      <p class="muted">Escribe lo que dice tu banco hoy en cada cuenta y se ajusta el saldo inicial para que coincida. Lo que dejes vacío no se toca.</p>
+      <form id="bal" novalidate>
+        ${accs.map((a) => `<label class="field"><span class="label">${esc(a.name)} <span class="muted small">(ahora ${B.fmtMoney(S.balanceOf(a.id))})</span></span>
+          <div class="money-input"><span>$</span><input type="text" inputmode="decimal" data-acc="${a.id}" placeholder="Saldo real" autocomplete="off"></div></label>`).join('')}
+        <div class="err-line small" id="bal-err" style="color:var(--danger,#f66)"></div>
+        <div class="section-actions"><button class="btn" type="submit">Guardar saldos</button>
+        <a class="btn ghost" href="#/cuentas">Hacerlo después</a></div>
+      </form>` : `<a class="btn" href="#/cuentas">Ver mis cuentas</a>`}`;
+  } else if (!imp) {
+    body = `<div class="panel stack">
+        <p>Importa el historial exportado desde Wallet (archivo CSV). El archivo se lee aquí, en tu teléfono; no se sube a ningún lado.</p>
+        <p class="small muted">Todo se importa en pesos. Si lo importas otra vez, solo se agrega lo nuevo.</p>
+        <button class="btn" id="pick">${icon('folder')} Elegir archivo CSV</button>
+        <input type="file" id="file" accept=".csv,text/csv,text/plain" hidden>
+        <div id="msg" class="small" style="color:var(--danger,#f66)"></div>
+      </div>`;
+  } else {
+    const opts = (name) => {
+      const cur = imp.choice[name];
+      const o = (v, label) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(label)}</option>`;
+      return `<optgroup label="Crear cuenta nueva">${Object.entries(L.ACCOUNT_TYPES).map(([k, v]) => o(`new:${k}`, v)).join('')}</optgroup>
+        ${d.accounts.length ? `<optgroup label="Usar una cuenta que ya tengo">${d.accounts.map((a) => o(`acc:${a.id}`, a.name)).join('')}</optgroup>` : ''}
+        ${d.cards.length ? `<optgroup label="Tarjeta de crédito (solo gastos)">${d.cards.map((c) => o(`card:${c.id}`, c.name)).join('')}</optgroup>` : ''}
+        ${o('skip', 'No importar')}`;
+    };
+    body = `<div class="panel"><b>${imp.rows.length} movimientos</b><div class="small muted">${fmt(imp.accounts.reduce((m, a) => Math.min(m, a.first), Infinity))} – ${fmt(imp.accounts.reduce((m, a) => Math.max(m, a.last), 0))}${imp.skipped ? ` · ${imp.skipped} omitidos (otra moneda o con error)` : ''}</div></div>
+      <h2>¿Qué es cada cuenta?</h2>
+      ${imp.accounts.map((a) => `<label class="field"><span class="label">${esc(a.name)} <span class="muted small">· ${a.count} movimientos</span></span>
+        <select data-wname="${esc(a.name)}">${opts(a.name)}</select></label>`).join('')}
+      <p class="small muted">Las transferencias entre tus cuentas se unen solas. Las entradas sueltas en cuentas con rendimiento se guardan como rendimientos.</p>
+      <div class="section-actions"><button class="btn" id="go">Importar</button><button class="btn ghost" id="cancel">Cancelar</button></div>`;
+  }
+
+  return {
+    html: `${topbar('Importar de Wallet')}${body}`,
+    mount(root) {
+      root.querySelector('#pick')?.addEventListener('click', () => root.querySelector('#file').click());
+      root.querySelector('#file')?.addEventListener('change', async (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        try {
+          const { rows, skipped } = W.parseWallet(await f.text());
+          if (!rows.length) throw new Error('No encontré movimientos en pesos en el archivo.');
+          const accounts = W.summarize(rows);
+          const choice = {};
+          for (const a of accounts) {
+            const same = S.state.accounts.find((x) => x.name.toLowerCase() === a.name.toLowerCase());
+            const card = S.state.cards.find((x) => x.name.toLowerCase() === a.name.toLowerCase());
+            choice[a.name] = same ? `acc:${same.id}` : card ? `card:${card.id}` : `new:${W.guessType(a.name)}`;
+          }
+          imp = { rows, skipped, accounts, choice, done: null };
+          render();
+        } catch (err) {
+          root.querySelector('#msg').textContent = err.message || 'No pude leer el archivo.';
+        }
+      });
+      root.querySelectorAll('[data-wname]').forEach((s) => s.addEventListener('change', () => { imp.choice[s.dataset.wname] = s.value; }));
+      root.querySelector('#cancel')?.addEventListener('click', () => { imp = null; back(); });
+      root.querySelector('#go')?.addEventListener('click', async (e) => {
+        e.target.disabled = true;
+        const mapping = {};
+        const touched = [];
+        for (const a of imp.accounts) {
+          const v = imp.choice[a.name] || 'skip';
+          const [k, id] = [v.split(':')[0], v.split(':').slice(1).join(':')];
+          if (k === 'skip') mapping[a.name] = { kind: 'skip' };
+          else if (k === 'card') mapping[a.name] = { kind: 'card', cardId: id };
+          else if (k === 'acc') { const acc = S.getAccount(id); mapping[a.name] = { kind: 'account', accountId: id, isYield: acc?.type === 'yield' }; touched.push(id); }
+          else {
+            const acc = await S.saveAccount({ name: a.name.slice(0, 24), type: id, color: COLORS[(S.state.accounts.length + S.state.cards.length) % COLORS.length], opening: 0, fromWallet: true });
+            mapping[a.name] = { kind: 'account', accountId: acc.id, isYield: id === 'yield' };
+            touched.push(acc.id);
+          }
+        }
+        const r = W.build(imp.rows, mapping, W.importedKeys(S.state));
+        await S.importBatch(r);
+        imp.done = { counts: r.counts, accountIds: [...new Set(touched)] };
+        render();
+      });
+      root.querySelector('#bal')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const inputs = [...root.querySelectorAll('[data-acc]')].filter((i) => i.value.trim() !== '');
+        const vals = inputs.map((i) => [i.dataset.acc, B.parseMoney(i.value)]);
+        if (vals.some(([, v]) => Number.isNaN(v))) { root.querySelector('#bal-err').textContent = 'Revisa las cantidades, por ejemplo 1500 o 1500.50'; return; }
+        for (const [id, real] of vals) {
+          const acc = S.getAccount(id);
+          await S.setOpening(id, (acc.opening || 0) + (real - S.balanceOf(id)));
+        }
+        imp = null;
+        toast('Saldos guardados', true);
+        location.replace('#/cuentas');
+      });
+    },
+  };
+}
+
 function viewSettings() {
   const s = data().settings;
+  imp = null;
   return {
     tab: 'mas',
     html: `${topbar('Ajustes', { backBtn: false })}
       <h2>Categorías</h2>
       <a class="panel" href="#/categorias"><div class="row between"><span>Categorías de gastos</span><span class="chev">${icon('chevR')}</span></div></a>
       <a class="panel" href="#/etiquetas"><div class="row between"><span>Etiquetas</span><span class="chev">${icon('chevR')}</span></div></a>
+
+      <h2>Importar</h2>
+      <a class="panel" href="#/importar"><div class="row between"><span>Importar historial de Wallet</span><span class="chev">${icon('chevR')}</span></div></a>
 
       <h2>Respaldo</h2>
       <div class="panel stack">
@@ -1387,6 +1503,7 @@ function route() {
   if (p[0] === 'mov-nuevo') return viewMovForm({ q });
   if (p[0] === 'mov' && p[2] === 'editar') return viewMovForm({ id: p[1], q });
   if (p[0] === 'etiquetas') return viewCategories('etiquetas');
+  if (p[0] === 'importar') return viewImport();
   if (p[0] === 'tarjeta-nueva') return viewCardForm();
   if (p[0] === 'tarjeta' && p[2] === 'editar') return viewCardForm(p[1]);
   if (p[0] === 'tarjeta' && p[2] === 'corte') return viewStatement(p[1], p[3]);
