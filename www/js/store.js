@@ -17,6 +17,7 @@ function emptyState() {
     expenses: [],  // { id, cardId, date, amount (centavos), category, desc }
     msi: [],       // { id, cardId, date, amount (centavos, total), months, category, desc }
     payments: [],  // { id, cardId, cutoff, amount (centavos), date }
+    recurring: [], // gastos/ingresos fijos: ver recurring.js
     settings: { lastBackup: null },
   };
 }
@@ -51,9 +52,9 @@ export function replaceAll(data, { silent = false } = {}) {
   const base = emptyState();
   // Solo se toman los campos de esta app (así también sirve un respaldo de Odie para Android: se traen tarjetas y gastos).
   const pick = {};
-  for (const k of ['cards', 'accounts', 'txs', 'labels', 'categories', 'expenses', 'msi', 'payments']) if (k in data) pick[k] = data[k];
+  for (const k of ['cards', 'accounts', 'txs', 'labels', 'categories', 'expenses', 'msi', 'payments', 'recurring']) if (k in data) pick[k] = data[k];
   Object.assign(state, base, pick, { settings: { ...base.settings, ...(data.settings || {}) } });
-  for (const k of ['cards', 'accounts', 'txs', 'labels', 'expenses', 'msi', 'payments']) if (!Array.isArray(state[k])) state[k] = [];
+  for (const k of ['cards', 'accounts', 'txs', 'labels', 'expenses', 'msi', 'payments', 'recurring']) if (!Array.isArray(state[k])) state[k] = [];
   if (!Array.isArray(state.categories)) state.categories = [...DEFAULT_CATEGORIES];
   migrateLegacy(state);
   upgradeDefaultCategories(state);
@@ -121,6 +122,7 @@ export function deleteAccount(id) {
   state.accounts = state.accounts.filter((a) => a.id !== id);
   state.txs = state.txs.filter((t) => t.accountId !== id && t.toAccountId !== id);
   for (const p of state.payments) if (p.fromAccountId === id) delete p.fromAccountId;
+  state.recurring = state.recurring.filter((r) => r.accountId !== id);
   return persist();
 }
 
@@ -170,6 +172,7 @@ export function deleteCard(id) {
   state.expenses = state.expenses.filter((e) => e.cardId !== id);
   state.msi = state.msi.filter((m) => m.cardId !== id);
   state.payments = state.payments.filter((p) => p.cardId !== id);
+  state.recurring = state.recurring.filter((r) => r.cardId !== id);
   return persist();
 }
 export function deleteExpense(id) { state.expenses = state.expenses.filter((e) => e.id !== id); return persist(); }
@@ -200,4 +203,47 @@ export function setOpening(accountId, opening) {
   const a = getAccount(accountId);
   if (a) a.opening = opening;
   return persist();
+}
+
+// ---------- Gastos e ingresos fijos ----------
+
+export const getRecurring = (id) => state.recurring.find((r) => r.id === id);
+
+export async function saveRecurring(rule) {
+  const item = { ...rule, id: rule.id || uid() };
+  const i = state.recurring.findIndex((r) => r.id === item.id);
+  if (i >= 0) state.recurring[i] = { done: [], ...item };
+  else state.recurring.push({ done: [], ts: Date.now(), ...item });
+  await persist();
+  return item;
+}
+
+export function deleteRecurring(id) { state.recurring = state.recurring.filter((r) => r.id !== id); return persist(); }
+
+/** Registra la fecha como hecha (confirmada u omitida) para que ya no salga pendiente. */
+function markDone(rule, date) {
+  rule.done = [...new Set([...(rule.done || []), date])].sort().slice(-60);
+}
+
+/** Convierte una fecha pendiente en movimiento real. `amount` es opcional (si el monto cambió ese mes). */
+export async function confirmRecurring(id, date, amount) {
+  const rule = getRecurring(id);
+  if (!rule) return null;
+  const cents = amount ?? rule.amount;
+  const now = Date.now();
+  if (rule.cardId) {
+    state.expenses.push({ id: uid(), ts: now, cardId: rule.cardId, date, amount: cents, category: rule.category, desc: rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}) });
+  } else {
+    state.txs.push({ id: uid(), ts: now, type: rule.type, accountId: rule.accountId, amount: cents, date, category: rule.category, payee: rule.payee || rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}), ...(rule.note ? { note: rule.note } : {}) });
+  }
+  markDone(rule, date);
+  await persist();
+  return true;
+}
+
+export async function skipRecurring(id, date) {
+  const rule = getRecurring(id);
+  if (!rule) return;
+  markDone(rule, date);
+  await persist();
 }
