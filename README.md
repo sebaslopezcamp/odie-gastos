@@ -1,7 +1,8 @@
 # Odie Gastos
 
-Versión personal de Odie enfocada solo en **Gastos**
-(tarjetas de crédito, cortes, fechas límite, gastos y meses sin intereses), hecha como **PWA** para iPhone.
+Versión personal de Odie para llevar tus finanzas, hecha como **PWA** para iPhone: cuentas (efectivo, débito, vales,
+cuentas con rendimiento), movimientos (gastos, ingresos, transferencias, rendimientos), etiquetas, ajuste de saldos y
+tarjetas de crédito (cortes, fechas límite y meses sin intereses).
 
 ## Instalar en el iPhone
 

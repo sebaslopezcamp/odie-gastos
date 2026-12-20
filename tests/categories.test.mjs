@@ -8,9 +8,37 @@ const fresh = () => ({
   msi: [{ id: 'm1', category: 'Súper' }],
 });
 
-test('"Servicios" es la categoría por defecto en lugar de "Luz / agua / gas"', () => {
-  assert.ok(C.DEFAULT_CATEGORIES.includes('Servicios'));
-  assert.ok(!C.DEFAULT_CATEGORIES.includes('Luz / agua / gas'));
+test('las categorías por defecto son las de Wallet, sin repetirse', () => {
+  assert.ok(C.DEFAULT_CATEGORIES.includes('Food & Drinks'));
+  assert.ok(C.DEFAULT_CATEGORIES.includes('Wage, invoices'));
+  assert.equal(new Set(C.DEFAULT_CATEGORIES).size, C.DEFAULT_CATEGORIES.length);
+});
+
+test('la lista vieja sin tocar se cambia por la de Wallet; una editada se respeta', () => {
+  const old = { categories: ['Súper', 'Gasolina', 'Farmacia', 'Restaurante', 'Ropa', 'Servicios', 'Regalo', 'Casa', 'Otro'] };
+  C.upgradeDefaultCategories(old);
+  assert.deepEqual(old.categories, C.DEFAULT_CATEGORIES);
+  const edited = { categories: ['Súper', 'Mascotas', 'Otro'] };
+  C.upgradeDefaultCategories(edited);
+  assert.deepEqual(edited.categories, ['Súper', 'Mascotas', 'Otro']);
+});
+
+test('etiquetas: uso, cambio de nombre y borrado en todos los movimientos', () => {
+  const s = { labels: ['Viaje', 'AI'], expenses: [{ labels: ['Viaje'] }], msi: [], txs: [{ labels: ['Viaje', 'AI'] }, { labels: [] }, {}] };
+  assert.equal(C.labelUsage(s, 'Viaje'), 2);
+  C.renameLabel(s, 'Viaje', 'Colorado');
+  assert.deepEqual(s.labels, ['Colorado', 'AI']);
+  assert.deepEqual(s.txs[0].labels, ['Colorado', 'AI']);
+  C.removeLabel(s, 'AI');
+  assert.deepEqual(s.labels, ['Colorado']);
+  assert.deepEqual(s.txs[0].labels, ['Colorado']);
+});
+
+test('los movimientos nuevos también cuentan al renombrar una categoría', () => {
+  const s = { categories: ['Taxi'], expenses: [], msi: [], txs: [{ category: 'Taxi' }] };
+  assert.equal(C.usage(s, 'Taxi'), 1);
+  C.applyRename(s, 'Taxi', 'Uber');
+  assert.equal(s.txs[0].category, 'Uber');
 });
 
 test('migración de datos viejos: Luz / agua / gas -> Servicios (lista y gastos)', () => {

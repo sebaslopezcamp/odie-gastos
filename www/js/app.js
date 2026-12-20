@@ -1,5 +1,6 @@
 import * as S from './store.js';
 import * as B from './billing.js';
+import * as L from './ledger.js';
 import * as N from './native.js';
 import { icon } from './icons.js';
 import { nameError } from './categories.js';
@@ -138,7 +139,7 @@ function openDatePicker(current, onPick) {
   draw();
 }
 
-function promptModal({ title, value = '', ok = 'Guardar', max = 24, placeholder = '', validate = () => '' }) {
+function promptModal({ title, value = '', ok = 'Guardar', max = 24, placeholder = '', mode = '', validate = () => '' }) {
   return new Promise((resolve) => {
     const root = document.getElementById('modal-root');
     root.innerHTML = `
@@ -146,7 +147,7 @@ function promptModal({ title, value = '', ok = 'Guardar', max = 24, placeholder 
         <div class="modal" role="dialog" aria-modal="true">
           <h3>${esc(title)}</h3>
           <label class="field" style="margin-bottom:1rem">
-            <input type="text" id="pm-input" maxlength="${max}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off">
+            <input type="text" id="pm-input" maxlength="${max}" value="${esc(value)}" placeholder="${esc(placeholder)}" ${mode ? `inputmode="${mode}"` : ''} autocomplete="off">
             <div class="err" id="pm-err"></div>
           </label>
           <button class="btn" data-r="1">${esc(ok)}</button>
@@ -252,7 +253,7 @@ function itemRow(card, it) {
 
 function needsBackup() {
   const d = data();
-  const hasData = d.expenses.length + d.msi.length > 0;
+  const hasData = d.expenses.length + d.msi.length + d.txs.length + d.accounts.length > 0;
   if (!hasData) return false;
   const last = d.settings.lastBackup;
   return !last || B.daysBetween(last, today()) > 30;
@@ -260,18 +261,78 @@ function needsBackup() {
 
 // ---------- Vistas ----------
 
-function viewGastos() {
+// ---------- Inicio, movimientos y cuentas ----------
+
+const centsToText = (c) => (c / 100).toFixed(2).replace(/\.00$/, '');
+
+function movRow(m, accountId = null) {
+  const signed = accountId ? L.signedFor(m, accountId) : m.signed;
+  const sign = signed > 0 ? '+' : signed < 0 ? '−' : '';
+  const shown = signed !== 0 ? Math.abs(signed) : m.amount;
+  const tags = (m.labels || []).map((l) => `<span class="tag">${esc(l)}</span>`).join('');
+  const meta = [esc(m.sub), m.category ? esc(m.category) : ''].filter(Boolean).join(' · ');
+  return `<a class="list-item" href="${m.href}">
+    <div class="grow"><div><b>${esc(m.title)}</b></div><div class="small muted">${meta}</div>${tags ? `<div style="margin-top:.2rem">${tags}</div>` : ''}</div>
+    <div class="amount ${signed > 0 ? 'pos' : ''}">${sign}${B.fmtMoney(shown)}</div>
+  </a>`;
+}
+
+/** Movimientos agrupados por día. */
+function movGroups(list, accountId = null) {
+  let html = '';
+  let last = '';
+  const thisYear = today().slice(0, 4);
+  for (const m of list) {
+    if (m.date !== last) {
+      if (last) html += '</div>';
+      html += `<div class="date-head">${B.fmtDate(m.date, { weekday: true, year: m.date.slice(0, 4) !== thisYear })}</div><div class="panel tight">`;
+      last = m.date;
+    }
+    html += movRow(m, accountId);
+  }
+  return html + (last ? '</div>' : '');
+}
+
+function accountRows(d) {
+  return d.accounts.filter((a) => !a.archived).map((a) => {
+    const bal = L.accountBalance(a, d);
+    return `<a class="list-item" href="#/cuenta/${a.id}">
+      <span class="dot" style="background:${esc(a.color)}"></span>
+      <div class="grow"><b>${esc(a.name)}</b><div class="small muted">${L.ACCOUNT_TYPES[a.type] || ''}</div></div>
+      <div class="amount ${bal < 0 ? 'neg-text' : ''}">${B.fmtMoney(bal)}</div>
+    </a>`;
+  }).join('');
+}
+
+function viewHome() {
   const d = data();
   const t = today();
-  const pend = B.pendingPayments(d.cards, d, t);
-  let payments;
-  if (!d.cards.length) {
-    payments = `<div class="panel empty"><div class="ic-big">${icon('card')}</div>
-      <p><b>Empieza agregando tu primera tarjeta</b></p>
-      <p class="small">Solo necesitas su nombre, el día de corte y el día límite de pago.</p>
-      <a class="btn" href="#/tarjeta-nueva" style="margin-top:1rem">${icon('plus')} Agregar tarjeta</a></div>`;
-  } else {
-    // Una "hoja" por cada pago pendiente y, después, una por cada tarjeta sin pagos pendientes.
+  const head = topbar('Odie', { backBtn: false });
+  const backup = needsBackup() ? `<a class="banner warn compact" href="#/ajustes">${icon('save')}<span>Guarda un respaldo</span>${icon('chevR')}</a>` : '';
+
+  if (!d.accounts.length && !d.cards.length) {
+    return {
+      tab: 'inicio',
+      html: `${head}${backup}<div class="panel empty"><div class="ic-big">${icon('wallet')}</div>
+        <p><b>Empieza creando tu primera cuenta</b></p>
+        <p class="small">Puede ser tu efectivo, una tarjeta de débito, vales de despensa o una cuenta con rendimiento.</p>
+        <a class="btn" href="#/cuenta-nueva" style="margin-top:1rem">${icon('plus')} Crear una cuenta</a>
+        <a class="btn secondary" href="#/tarjeta-nueva" style="margin-top:.7rem">${icon('card')} Agregar tarjeta de crédito</a></div>`,
+    };
+  }
+
+  // Saldos
+  const total = L.totalBalance(d);
+  const balances = d.accounts.length ? `<div class="panel">
+      <div class="small muted">Saldo en tus cuentas</div>
+      <div class="balance-total ${total < 0 ? 'neg-text' : ''}">${B.fmtMoney(total)}</div>
+    </div>
+    <div class="panel tight">${accountRows(d)}</div>` : '';
+
+  // Pagos de tarjetas de crédito
+  let credit = '';
+  if (d.cards.length) {
+    const pend = B.pendingPayments(d.cards, d, t);
     const slides = pend.map(({ card, st }) => payCard(card, st));
     const withPending = new Set(pend.map((x) => x.card.id));
     for (const card of d.cards) {
@@ -284,22 +345,37 @@ function viewGastos() {
         <p class="small muted">Corta ${B.fmtRelative(open.daysToCutoff)}</p>
       </a>`);
     }
-    payments = `${pend.length ? '' : `<div class="banner ok">${icon('check')}<span>No tienes pagos pendientes de tarjetas</span></div>`}
+    credit = `<h2>Pagos de tarjetas</h2>
+      ${pend.length ? '' : `<div class="banner ok">${icon('check')}<span>No tienes pagos pendientes de tarjetas</span></div>`}
       <div class="carousel" id="carousel">${slides.map((h) => `<div class="slide">${h}</div>`).join('')}</div>
       ${slides.length > 1 ? `<div class="dots" id="dots" aria-hidden="true">${slides.map((_, i) => `<span class="${i === 0 ? 'on' : ''}"></span>`).join('')}</div>
       <p class="center small muted" style="margin-top:.2rem">Desliza para ver tus otras tarjetas</p>` : ''}`;
   }
 
-  return {
-    html: `${topbar('Odie', { backBtn: false, right: `<a class="icon-btn" href="#/ajustes" aria-label="Ajustes">${icon('gear')}</a>` })}
-      ${needsBackup() ? `<a class="banner warn compact" href="#/ajustes">${icon('save')}<span>Guarda un respaldo</span>${icon('chevR')}</a>` : ''}
-      <h2>Pagos de tarjetas</h2>
-      ${payments}
-      <div class="tiles" style="margin-top:1.4rem">
-        <a class="tile" href="#/tarjetas"><span class="ic-big">${icon('card')}</span><span class="label">Mis tarjetas</span></a>
-        <a class="tile" href="#/msi"><span class="ic-big">${icon('calendar')}</span><span class="label">Meses sin intereses</span></a>
+  // Gasto del mes
+  const ms = L.monthSummary(d, L.monthOf(t));
+  const max = ms.categories[0]?.total || 1;
+  const catRows = ms.categories.slice(0, 6).map((c) => `<div>
+      <div class="row between"><span>${esc(c.category)}</span><b>${B.fmtMoney(c.total)}</b></div>
+      <div class="bar"><div style="width:${Math.max(3, Math.round((c.total / max) * 100))}%"></div></div>
+    </div>`).join('');
+  const month = `<h2>${B.fmtMonth(t).replace(/^./, (c) => c.toUpperCase())}</h2>
+    <div class="panel">
+      <div class="row between">
+        <div><div class="small muted">Gastado</div><div class="big-num">${B.fmtMoney(ms.expense)}</div></div>
+        <div style="text-align:right"><div class="small muted">Ingresos</div><b>${B.fmtMoney(ms.income)}</b></div>
       </div>
-      ${d.cards.length ? `<a class="btn fab" href="#/gasto-nuevo">${icon('plus')} Anotar un gasto</a>` : ''}`,
+      ${catRows ? `<div class="stack" style="margin-top:.9rem">${catRows}</div>` : '<p class="muted">Todavía no hay gastos este mes.</p>'}
+    </div>`;
+
+  // Últimos movimientos
+  const recent = L.movements(d).slice(0, 8);
+  const last = recent.length ? `<h2>Últimos movimientos</h2><div class="panel tight">${recent.map((m) => movRow(m)).join('')}</div>
+    <a class="btn ghost" href="#/movimientos">Ver todos</a>` : '';
+
+  return {
+    tab: 'inicio',
+    html: `${head}${backup}${balances}${credit}${month}${last}`,
     mount(root) {
       const car = root.querySelector('#carousel');
       const dots = root.querySelectorAll('#dots span');
@@ -312,10 +388,38 @@ function viewGastos() {
   };
 }
 
-function viewCards() {
+let movLimit = 60;
+
+function viewMovements() {
+  const all = L.movements(data());
+  const list = all.slice(0, movLimit);
+  return {
+    tab: 'mov',
+    html: `${topbar('Movimientos', { backBtn: false })}
+      ${all.length ? movGroups(list) : `<div class="panel empty"><div class="ic-big">${icon('list')}</div><p>Todavía no hay movimientos.</p>
+        <a class="btn" href="#/mov-nuevo" style="margin-top:1rem">${icon('plus')} Anotar el primero</a></div>`}
+      ${all.length > movLimit ? `<button class="btn secondary" id="more" style="margin-top:1rem">Ver más (${all.length - movLimit} restantes)</button>` : ''}`,
+    mount(root) {
+      root.querySelector('#more')?.addEventListener('click', () => { movLimit += 100; render(); });
+    },
+  };
+}
+
+function viewAccounts() {
   const d = data();
   const t = today();
-  const items = d.cards.map((card) => {
+  const accs = d.accounts.filter((a) => !a.archived).map((a) => {
+    const bal = L.accountBalance(a, d);
+    const extra = a.type === 'yield' ? ` · rendimientos ${B.fmtMoney(L.yieldTotal(a, d))}` : '';
+    return `<a class="panel" href="#/cuenta/${a.id}"><div class="row">
+      <span class="color-bar" style="background:${esc(a.color)}"></span>
+      <div class="grow">
+        <div class="row between"><b style="font-size:1.15rem">${esc(a.name)}</b><b class="${bal < 0 ? 'neg-text' : ''}">${B.fmtMoney(bal)}</b></div>
+        <div class="small muted">${L.ACCOUNT_TYPES[a.type] || ''}${extra}</div>
+      </div></div></a>`;
+  }).join('');
+
+  const cards = d.cards.map((card) => {
     const { last, open, overdue } = B.cardSummary(card, d, t);
     let lastLine = '';
     if (last.status === 'por-pagar' || last.status === 'vencido') {
@@ -328,6 +432,7 @@ function viewCards() {
         <span class="color-bar" style="background:${esc(card.color)}"></span>
         <div class="grow">
           <div class="row between"><b style="font-size:1.15rem">${esc(card.name)}</b>${card.last4 ? `<span class="muted">•••• ${esc(card.last4)}</span>` : ''}</div>
+          <div class="small muted">Tarjeta de crédito</div>
           ${overdue.length ? `<div class="badge danger" style="margin-top:.4rem">Tienes ${overdue.length} pago(s) vencido(s)</div>` : ''}
           ${lastLine}
           <div class="small muted" style="margin-top:.35rem">Periodo actual: llevas ${B.fmtMoney(open.total)} · corta ${B.fmtRelative(open.daysToCutoff)}</div>
@@ -337,10 +442,329 @@ function viewCards() {
   }).join('');
 
   return {
-    html: `${topbar('Mis tarjetas')}
-      ${items || `<div class="panel empty"><div class="ic-big">${icon('card')}</div><p>Todavía no tienes tarjetas.</p></div>`}
-      <div class="section-actions"><a class="btn secondary" href="#/tarjeta-nueva">${icon('plus')} Agregar tarjeta</a></div>
-      ${d.cards.length ? `<a class="btn fab" href="#/gasto-nuevo">${icon('plus')} Anotar un gasto</a>` : ''}`,
+    tab: 'cuentas',
+    html: `${topbar('Cuentas', { backBtn: false })}
+      ${accs || cards ? '' : `<div class="panel empty"><div class="ic-big">${icon('wallet')}</div><p>Todavía no tienes cuentas.</p></div>`}
+      ${accs ? `<div class="panel" style="background:transparent;box-shadow:none;padding:0 .2rem"><span class="small muted">Saldo total</span><div class="balance-total">${B.fmtMoney(L.totalBalance(d))}</div></div>${accs}` : ''}
+      ${cards ? `<h2>Tarjetas de crédito</h2>${cards}` : ''}
+      <div class="section-actions">
+        <a class="btn secondary" href="#/cuenta-nueva">${icon('plus')} Nueva cuenta</a>
+        <a class="btn secondary" href="#/tarjeta-nueva">${icon('card')} Nueva tarjeta de crédito</a>
+        ${d.cards.length ? `<a class="btn ghost" href="#/msi">${icon('calendar')} Compras a meses sin intereses</a>` : ''}
+      </div>`,
+  };
+}
+
+function viewAccountForm(id) {
+  const existing = id ? S.getAccount(id) : null;
+  if (id && !existing) return notFound();
+  const st = {
+    type: existing?.type || 'debit',
+    color: existing?.color || COLORS[(S.state.accounts.length + S.state.cards.length) % COLORS.length],
+  };
+  const typeChips = Object.entries(L.ACCOUNT_TYPES).map(([k, v]) =>
+    `<button type="button" class="choice" data-type="${k}" aria-pressed="${k === st.type}">${v}</button>`).join('');
+  return {
+    html: `${topbar(existing ? 'Editar cuenta' : 'Nueva cuenta')}
+      <form id="f" novalidate>
+        <label class="field" id="f-name"><span class="label">Nombre</span>
+          <input type="text" name="name" maxlength="24" value="${esc(existing?.name || '')}" placeholder="Ej. Efectivo, Nómina, Vales" autocomplete="off">
+          <div class="err">Escribe un nombre</div>
+        </label>
+        <div class="field"><span class="label">Tipo de cuenta</span><div class="choices">${typeChips}</div>
+          <div class="hint" id="type-hint"></div></div>
+        <div class="field"><span class="label">Color</span>
+          <div class="swatches">${COLORS.map((c) => `<button type="button" class="swatch" data-color="${c}" style="background:${c}" aria-pressed="${c === st.color}" aria-label="Color"></button>`).join('')}</div>
+        </div>
+        <label class="field" id="f-open"><span class="label">Saldo con el que empieza</span>
+          <div class="money-input"><span>$</span><input type="text" inputmode="decimal" name="opening" placeholder="0.00" value="${esc(existing ? centsToText(existing.opening || 0) : '')}" autocomplete="off"></div>
+          <div class="hint">Si no lo sabes, déjalo en 0. Después puedes usar “Ajustar saldo” para que coincida con tu banco.</div>
+          <div class="err">Escribe una cantidad válida, por ejemplo 1500 o 1500.50</div>
+        </label>
+        <div class="section-actions">
+          <button class="btn" type="submit">Guardar cuenta</button>
+          ${existing ? '<button class="btn danger" type="button" id="del">Borrar cuenta</button>' : ''}
+        </div>
+      </form>`,
+    mount(root) {
+      const f = root.querySelector('#f');
+      const hints = {
+        cash: 'Billetes y monedas que traes contigo.',
+        debit: 'Cuenta de banco con tarjeta de débito o transferencias.',
+        vouchers: 'Tarjeta de vales de despensa.',
+        yield: 'Cuenta que va generando rendimientos (por ejemplo cajitas). Podrás anotar sus rendimientos aparte.',
+      };
+      const showHint = () => { root.querySelector('#type-hint').textContent = hints[st.type] || ''; };
+      showHint();
+      root.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => {
+        st.type = b.dataset.type;
+        root.querySelectorAll('[data-type]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        showHint();
+      }));
+      root.querySelectorAll('[data-color]').forEach((b) => b.addEventListener('click', () => {
+        st.color = b.dataset.color;
+        root.querySelectorAll('[data-color]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      }));
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = f.name.value.trim();
+        const raw = f.opening.value.trim();
+        const opening = raw === '' ? 0 : B.parseMoney(raw);
+        let ok = true;
+        if (!name) { root.querySelector('#f-name').classList.add('error'); ok = false; }
+        if (Number.isNaN(opening)) { root.querySelector('#f-open').classList.add('error'); ok = false; }
+        if (!ok) return;
+        await S.saveAccount({ ...(existing ? { id: existing.id } : {}), name, type: st.type, color: st.color, opening });
+        toast('Cuenta guardada', true);
+        back();
+      });
+      root.querySelector('#del')?.addEventListener('click', async () => {
+        const n = S.state.txs.filter((t) => t.accountId === existing.id || t.toAccountId === existing.id).length;
+        if (await confirmModal({ title: `¿Borrar ${existing.name}?`, text: `También se borran sus ${n} movimiento(s), incluidas las transferencias que la tocan. No se puede deshacer.`, ok: 'Sí, borrar todo', danger: true })) {
+          await S.deleteAccount(existing.id);
+          toast('Cuenta borrada');
+          if (navStack.length >= 3 && navStack[navStack.length - 3] === '#/cuentas') back(2);
+          else location.replace('#/cuentas');
+        }
+      });
+    },
+  };
+}
+
+let accLimit = 80;
+
+function viewAccount(id) {
+  const acc = S.getAccount(id);
+  if (!acc) return notFound();
+  const d = data();
+  const bal = L.accountBalance(acc, d);
+  const list = L.accountMovements(d, id);
+  const shown = list.slice(0, accLimit);
+  const gained = acc.type === 'yield' ? L.yieldTotal(acc, d) : null;
+  return {
+    html: `${topbar(acc.name, { right: `<a class="icon-btn" href="#/cuenta/${id}/editar" aria-label="Editar cuenta">${icon('pencil')}</a>` })}
+      <div class="panel">
+        <div class="row"><span class="dot" style="background:${esc(acc.color)}"></span><span class="muted">${L.ACCOUNT_TYPES[acc.type] || ''}</span></div>
+        <div class="balance-total ${bal < 0 ? 'neg-text' : ''}">${B.fmtMoney(bal)}</div>
+        ${gained !== null ? `<p class="small muted" style="margin:0">Rendimientos ganados: <b>${B.fmtMoney(gained)}</b></p>` : ''}
+      </div>
+      <div class="btn-row" style="margin-top:.8rem">
+        <button class="btn secondary" id="adjust">Ajustar saldo</button>
+        <a class="btn" href="#/mov-nuevo?acc=${id}">${icon('plus')} Movimiento</a>
+      </div>
+      <h2>Movimientos</h2>
+      ${list.length ? movGroups(shown, id) : '<div class="panel empty"><p>Esta cuenta todavía no tiene movimientos.</p></div>'}
+      ${list.length > accLimit ? `<button class="btn secondary" id="more" style="margin-top:1rem">Ver más (${list.length - accLimit} restantes)</button>` : ''}`,
+    mount(root) {
+      root.querySelector('#more')?.addEventListener('click', () => { accLimit += 100; render(); });
+      root.querySelector('#adjust').addEventListener('click', async () => {
+        const v = await promptModal({
+          title: '¿Cuánto dice tu banco que tienes?', ok: 'Continuar', max: 14, mode: 'decimal', placeholder: 'Saldo real de hoy',
+          validate: (x) => (Number.isNaN(B.parseMoney(x)) ? 'Escribe una cantidad válida, por ejemplo 1500.50' : ''),
+        });
+        if (v === null) return;
+        const real = B.parseMoney(v);
+        const diff = real - bal;
+        if (diff === 0) { toast('El saldo ya coincide', true); return; }
+        const ok = await confirmModal({
+          title: '¿Ajustar el saldo?',
+          text: `La app dice ${B.fmtMoney(bal)} y tú dices ${B.fmtMoney(real)}. Se guardará un ajuste de ${diff > 0 ? '+' : '−'}${B.fmtMoney(Math.abs(diff))}.`,
+          ok: 'Sí, ajustar',
+        });
+        if (!ok) return;
+        await S.adjustBalance(id, real, today());
+        toast('Saldo ajustado', true);
+        render();
+      });
+    },
+  };
+}
+
+// ---------- Formulario de movimiento ----------
+
+function viewMovForm({ id, q }) {
+  const d = data();
+  const ex = id ? S.getTx(id) : null;
+  if (id && !ex) return notFound();
+  if (!d.accounts.length) {
+    return {
+      html: `${topbar('Nuevo movimiento')}<div class="panel empty"><div class="ic-big">${icon('wallet')}</div>
+        <p>Primero crea una cuenta.</p><a class="btn" href="#/cuenta-nueva">${icon('plus')} Crear una cuenta</a>
+        ${d.cards.length ? `<a class="btn secondary" href="#/gasto-nuevo" style="margin-top:.7rem">Anotar gasto de tarjeta de crédito</a>` : ''}</div>`,
+    };
+  }
+  if (ex?.type === 'adjust') {
+    const acc = S.getAccount(ex.accountId);
+    return {
+      html: `${topbar('Ajuste de saldo')}
+        <div class="panel"><p><b>${ex.amount > 0 ? '+' : '−'}${B.fmtMoney(Math.abs(ex.amount))}</b> en ${esc(acc?.name || 'cuenta borrada')}</p>
+          <p class="muted">${B.fmtDate(ex.date, { weekday: true, year: true })}</p>
+          <p class="small muted">Lo creó “Ajustar saldo” para que el saldo coincidiera con tu banco.</p></div>
+        <div class="section-actions"><button class="btn danger" id="del">Quitar este ajuste</button></div>`,
+      mount(root) {
+        root.querySelector('#del').addEventListener('click', async () => {
+          if (await confirmModal({ title: '¿Quitar este ajuste?', text: 'El saldo de la cuenta volverá a cambiar.', ok: 'Sí, quitarlo', danger: true })) {
+            await S.deleteTx(id); toast('Ajuste quitado'); back();
+          }
+        });
+      },
+    };
+  }
+
+  const TYPES = [['expense', 'Gasto'], ['income', 'Ingreso'], ['transfer', 'Transferencia'], ['yield', 'Rendimiento']];
+  const qType = q?.get('type');
+  const st = {
+    type: ex?.type || (TYPES.some(([k]) => k === qType) ? qType : 'expense'),
+    accountId: ex?.accountId || q?.get('acc') || (d.accounts.length === 1 ? d.accounts[0].id : ''),
+    toAccountId: ex?.toAccountId || '',
+    amount: ex ? centsToText(ex.amount) : '',
+    category: ex?.category || '',
+    labels: [...(ex?.labels || [])],
+    payee: ex?.payee || '',
+    note: ex?.note || '',
+    date: ex?.date || today(),
+  };
+  const editing = !!ex;
+
+  return {
+    html: `${topbar(editing ? 'Editar movimiento' : 'Nuevo movimiento')}<div id="mf"></div>`,
+    mount(root) {
+      const box = root.querySelector('#mf');
+      const accChips = (attr, selected, withCards) => `<div class="choices">${d.accounts.filter((a) => !a.archived).map((a) =>
+        `<button type="button" class="choice" data-${attr}="${a.id}" aria-pressed="${a.id === selected}"><span class="dot" style="background:${esc(a.color)}"></span>${esc(a.name)}</button>`).join('')}
+        ${withCards ? d.cards.map((c) => `<button type="button" class="choice" data-card="${c.id}" aria-pressed="false"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)} <span class="small muted">(crédito)</span></button>`).join('') : ''}</div>`;
+
+      const sync = () => {
+        const f = box.querySelector('#f');
+        if (!f) return;
+        st.amount = f.amount.value;
+        st.note = f.note.value;
+        st.date = f.date.value;
+        if (f.payee) st.payee = f.payee.value;
+        if (f.category) st.category = f.category.value;
+      };
+
+      const draw = () => {
+        const t = st.type;
+        const spends = t === 'expense' || t === 'income';
+        const cats = st.category && !d.categories.includes(st.category) ? [...d.categories, st.category] : d.categories;
+        const accLabel = t === 'transfer' ? '¿De qué cuenta sale?' : t === 'income' ? '¿A qué cuenta entró?' : t === 'yield' ? '¿En qué cuenta se generó?' : '¿De qué cuenta salió?';
+        box.innerHTML = `<form id="f" novalidate>
+          <div class="field"><div class="choices">${TYPES.map(([k, v]) => `<button type="button" class="choice" data-mtype="${k}" aria-pressed="${k === t}">${v}</button>`).join('')}</div></div>
+
+          <label class="field" id="f-amount"><span class="label">Monto</span>
+            <div class="money-input"><span>$</span><input type="text" inputmode="decimal" name="amount" placeholder="0.00" value="${esc(st.amount)}" autocomplete="off"></div>
+            <div class="err">Escribe una cantidad válida, por ejemplo 350 o 350.50</div>
+          </label>
+
+          <div class="field" id="f-acc"><span class="label">${accLabel}</span>${accChips('acc', st.accountId, t === 'expense' && !editing)}<div class="err">Elige una cuenta</div></div>
+          ${t === 'transfer' ? `<div class="field" id="f-to"><span class="label">¿A qué cuenta entra?</span>${accChips('to', st.toAccountId, false)}
+            <div class="hint">Para pagar una tarjeta de crédito, usa el botón “Pagar” en la pantalla de esa tarjeta.</div><div class="err">Elige una cuenta distinta a la de origen</div></div>` : ''}
+
+          ${spends ? `<label class="field" id="f-cat"><span class="label">Categoría</span>
+            <select name="category"><option value="">Elige una categoría</option>${cats.map((c) => `<option value="${esc(c)}" ${c === st.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+            <div class="err">Elige una categoría</div></label>
+
+          <div class="field"><span class="label">Etiquetas <span class="muted small">(opcional)</span></span>
+            <div class="choices">${d.labels.map((l) => `<button type="button" class="choice" data-label="${esc(l)}" aria-pressed="${st.labels.includes(l)}">${esc(l)}</button>`).join('')}<button type="button" class="choice add" id="label-new">${icon('plus')} Nueva</button></div></div>
+
+          <label class="field"><span class="label">${t === 'income' ? '¿De quién? ' : '¿Dónde? '}<span class="muted small">(opcional)</span></span>
+            <input type="text" name="payee" value="${esc(st.payee)}" placeholder="${t === 'income' ? 'Ej. Empresa, cliente' : 'Ej. Costco, gasolinera'}" autocomplete="off"></label>` : ''}
+
+          <label class="field"><span class="label">Nota <span class="muted small">(opcional)</span></span>
+            <input type="text" name="note" value="${esc(st.note)}" placeholder="Ej. Cuencos, regalo" autocomplete="off"></label>
+
+          <div class="field" id="f-date"><span class="label">¿Cuándo?</span>
+            <div class="choices" style="margin-bottom:.5rem">
+              <button type="button" class="choice" data-day="0">Hoy</button>
+              <button type="button" class="choice" data-day="-1">Ayer</button>
+            </div>
+            ${dateFieldHtml(st.date)}
+            <div class="err">Elige una fecha</div>
+          </div>
+
+          <div class="section-actions">
+            <button class="btn" type="submit">Guardar</button>
+            ${editing ? '<button class="btn danger" type="button" id="del">Borrar</button>' : ''}
+          </div>
+        </form>`;
+        bind();
+      };
+
+      const bind = () => {
+        const f = box.querySelector('#f');
+        const press = (sel, el) => box.querySelectorAll(sel).forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
+        const markDays = () => box.querySelectorAll('[data-day]').forEach((b) => b.setAttribute('aria-pressed', String(B.addDays(today(), +b.dataset.day) === f.date.value)));
+
+        box.querySelectorAll('[data-mtype]').forEach((b) => b.addEventListener('click', () => { sync(); st.type = b.dataset.mtype; draw(); }));
+        box.querySelectorAll('[data-acc]').forEach((b) => b.addEventListener('click', () => {
+          st.accountId = b.dataset.acc; press('[data-acc]', b); box.querySelector('#f-acc').classList.remove('error');
+        }));
+        box.querySelectorAll('[data-to]').forEach((b) => b.addEventListener('click', () => {
+          st.toAccountId = b.dataset.to; press('[data-to]', b); box.querySelector('#f-to').classList.remove('error');
+        }));
+        // Los gastos con tarjeta de crédito se anotan en su propio formulario (cortes y meses sin intereses)
+        box.querySelectorAll('[data-card]').forEach((b) => b.addEventListener('click', () => {
+          location.replace(`#/gasto-nuevo?card=${b.dataset.card}`);
+        }));
+        box.querySelectorAll('[data-label]').forEach((b) => b.addEventListener('click', () => {
+          const l = b.dataset.label;
+          st.labels = st.labels.includes(l) ? st.labels.filter((x) => x !== l) : [...st.labels, l];
+          b.setAttribute('aria-pressed', String(st.labels.includes(l)));
+        }));
+        box.querySelector('#label-new')?.addEventListener('click', async () => {
+          sync();
+          const name = await promptModal({ title: 'Nueva etiqueta', ok: 'Crear', validate: (v) => nameError(S.state.labels, v, null, 'etiqueta') });
+          if (name === null) return;
+          const r = await S.addLabel(name);
+          if (r.error) { toast(r.error); return; }
+          st.labels = [...st.labels, r.name];
+          draw();
+        });
+        f.category?.addEventListener('change', () => box.querySelector('#f-cat').classList.remove('error'));
+        bindDateField(box);
+        box.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => { setDateField(box, B.addDays(today(), +b.dataset.day)); markDays(); }));
+        f.date.addEventListener('change', markDays);
+        f.amount.addEventListener('input', () => box.querySelector('#f-amount').classList.remove('error'));
+        markDays();
+        if (!editing && !st.amount) setTimeout(() => f.amount.focus(), 150);
+
+        f.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          sync();
+          const t = st.type;
+          const amount = B.parseMoney(st.amount);
+          const err = (sel) => { box.querySelector(sel)?.classList.add('error'); return false; };
+          let ok = true;
+          if (!(amount > 0)) ok = err('#f-amount');
+          if (!st.accountId) ok = err('#f-acc');
+          if (t === 'transfer' && (!st.toAccountId || st.toAccountId === st.accountId)) ok = err('#f-to');
+          if ((t === 'expense' || t === 'income') && !st.category) ok = err('#f-cat');
+          if (!st.date) ok = err('#f-date');
+          if (!ok) { box.querySelector('.error')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+
+          const tx = { ...(editing ? { id: ex.id, ts: ex.ts } : {}), type: t, accountId: st.accountId, amount, date: st.date };
+          if (st.note.trim()) tx.note = st.note.trim();
+          if (t === 'transfer') tx.toAccountId = st.toAccountId;
+          if (t === 'expense' || t === 'income') {
+            tx.category = st.category;
+            if (st.labels.length) tx.labels = st.labels;
+            if (st.payee.trim()) tx.payee = st.payee.trim();
+          }
+          await S.saveTx(tx);
+          toast(editing ? 'Cambios guardados' : 'Movimiento guardado', true);
+          back();
+        });
+
+        box.querySelector('#del')?.addEventListener('click', async () => {
+          if (await confirmModal({ title: '¿Borrar este movimiento?', text: 'No se puede deshacer.', ok: 'Sí, borrar', danger: true })) {
+            await S.deleteTx(id); toast('Borrado'); back();
+          }
+        });
+      };
+
+      draw();
+    },
   };
 }
 
@@ -470,6 +894,8 @@ function viewPay(cardId, cutoff) {
           <div class="money-input"><span>$</span><input type="text" inputmode="decimal" name="amount" placeholder="0.00" autocomplete="off"></div>
           <div class="err">Escribe una cantidad válida, por ejemplo 1500 o 1500.50</div>
         </label>
+        ${data().accounts.length ? `<div class="field"><span class="label">¿De qué cuenta salió el dinero? <span class="muted small">(opcional)</span></span>
+          <div class="choices"><button type="button" class="choice" data-from="" aria-pressed="true">No descontarlo de una cuenta</button>${data().accounts.map((a) => `<button type="button" class="choice" data-from="${a.id}" aria-pressed="false"><span class="dot" style="background:${esc(a.color)}"></span>${esc(a.name)}</button>`).join('')}</div></div>` : ''}
         <div class="field" id="f-date"><span class="label">¿Cuándo pagaste?</span>
           ${dateFieldHtml(today())}
           <div class="err">Elige una fecha</div>
@@ -479,9 +905,14 @@ function viewPay(cardId, cutoff) {
     mount(root) {
       const f = root.querySelector('#f');
       bindDateField(root);
+      let from = '';
+      root.querySelectorAll('[data-from]').forEach((b) => b.addEventListener('click', () => {
+        from = b.dataset.from;
+        root.querySelectorAll('[data-from]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      }));
       const save = async (amount) => {
         if (!f.date.value) { root.querySelector('#f-date').classList.add('error'); return; }
-        await S.savePayment({ cardId, cutoff, amount, date: f.date.value });
+        await S.savePayment({ cardId, cutoff, amount, date: f.date.value, ...(from ? { fromAccountId: from } : {}) });
         toast('Pago registrado', true);
         back();
       };
@@ -761,8 +1192,8 @@ function viewCardForm(id) {
           await S.deleteCard(existing.id);
           toast('Tarjeta borrada');
           // Salta la pantalla de la tarjeta borrada (editar -> detalle -> lista)
-          if (navStack.length >= 3 && navStack[navStack.length - 3] === '#/tarjetas') back(2);
-          else location.replace('#/tarjetas');
+          if (navStack.length >= 3 && navStack[navStack.length - 3] === '#/cuentas') back(2);
+          else location.replace('#/cuentas');
         }
       });
     },
@@ -828,9 +1259,14 @@ function viewMsiList() {
 
 function viewCategories(kind = 'gastos') {
   const d = data();
-  const cfg = { title: 'Categorías de gastos', list: d.categories, state: () => S.state.categories, usage: S.categoryUsage, add: S.addCategory, rename: S.renameCategory, remove: S.deleteCategory,
+  const labels = kind === 'etiquetas';
+  const cfg = labels
+    ? { title: 'Etiquetas', noun: 'etiqueta', list: d.labels, state: () => S.state.labels, usage: S.labelCount, add: S.addLabel, rename: S.renameLabelTo, remove: S.deleteLabel,
+        intro: 'Sirven para agrupar movimientos de un mismo tema, como un viaje o un proyecto.', one: 'movimiento', none: 'Sin movimientos', empty: 'No hay etiquetas. Crea la primera.',
+        keep: (n) => `Se quitará de los ${n} movimiento(s) que la usan; los movimientos no se borran.`, plain: 'No la usa ningún movimiento.' }
+    : { title: 'Categorías de gastos', noun: 'categoría', list: d.categories, state: () => S.state.categories, usage: S.categoryUsage, add: S.addCategory, rename: S.renameCategory, remove: S.deleteCategory,
     intro: 'Son las opciones que ves al anotar un gasto.', one: 'gasto', none: 'Sin gastos',
-    keep: (n) => `Los ${n} gasto(s) que la usan no se borran; conservan su categoría pero ya no saldrá como opción.`, plain: 'Ya no saldrá como opción al anotar un gasto.' };
+    keep: (n) => `Los ${n} gasto(s) que la usan no se borran; conservan su categoría pero ya no saldrá como opción.`, plain: 'Ya no saldrá como opción al anotar un gasto.', empty: 'No hay categorías. Crea la primera.' };
   const rows = cfg.list.map((c) => {
     const n = cfg.usage(c);
     return `<div class="list-item">
@@ -842,18 +1278,18 @@ function viewCategories(kind = 'gastos') {
   return {
     html: `${topbar(cfg.title)}
       <p class="muted" style="margin-bottom:.8rem">${cfg.intro}</p>
-      <div class="panel">${rows || '<p class="muted">No hay categorías. Crea la primera.</p>'}</div>
-      <button class="btn" id="cat-add" style="margin-top:1rem">${icon('plus')} Nueva categoría</button>`,
+      <div class="panel">${rows || '<p class="muted">${cfg.empty}</p>'}</div>
+      <button class="btn" id="cat-add" style="margin-top:1rem">${icon('plus')} Nueva ${cfg.noun}</button>`,
     mount(root) {
       root.querySelector('#cat-add').addEventListener('click', async () => {
-        const name = await promptModal({ title: 'Nueva categoría', ok: 'Crear', validate: (v) => nameError(cfg.state(), v) });
+        const name = await promptModal({ title: `Nueva ${cfg.noun}`, ok: 'Crear', validate: (v) => nameError(cfg.state(), v, null, cfg.noun) });
         if (name === null) return;
         const r = await cfg.add(name);
-        if (r.error) toast(r.error); else { toast('Categoría creada', true); render(); }
+        if (r.error) toast(r.error); else { toast(labels ? 'Etiqueta creada' : 'Categoría creada', true); render(); }
       });
       root.querySelectorAll('[data-rename]').forEach((b) => b.addEventListener('click', async () => {
         const old = b.dataset.rename;
-        const name = await promptModal({ title: 'Cambiar nombre', value: old, validate: (v) => nameError(cfg.state(), v, old) });
+        const name = await promptModal({ title: 'Cambiar nombre', value: old, validate: (v) => nameError(cfg.state(), v, old, cfg.noun) });
         if (name === null) return;
         const r = await cfg.rename(old, name);
         if (r.error) toast(r.error); else { toast('Nombre cambiado', true); render(); }
@@ -862,7 +1298,7 @@ function viewCategories(kind = 'gastos') {
         const name = b.dataset.remove;
         const n = cfg.usage(name);
         if (await confirmModal({ title: `¿Quitar “${name}”?`, text: n ? cfg.keep(n) : cfg.plain, ok: 'Sí, quitar', danger: true })) {
-          await cfg.remove(name); toast('Categoría quitada'); render();
+          await cfg.remove(name); toast(labels ? 'Etiqueta quitada' : 'Categoría quitada'); render();
         }
       }));
     },
@@ -872,9 +1308,11 @@ function viewCategories(kind = 'gastos') {
 function viewSettings() {
   const s = data().settings;
   return {
-    html: `${topbar('Ajustes')}
+    tab: 'mas',
+    html: `${topbar('Ajustes', { backBtn: false })}
       <h2>Categorías</h2>
       <a class="panel" href="#/categorias"><div class="row between"><span>Categorías de gastos</span><span class="chev">${icon('chevR')}</span></div></a>
+      <a class="panel" href="#/etiquetas"><div class="row between"><span>Etiquetas</span><span class="chev">${icon('chevR')}</span></div></a>
 
       <h2>Respaldo</h2>
       <div class="panel stack">
@@ -940,8 +1378,15 @@ function route() {
   const q = new URLSearchParams(qs || '');
   const p = path.split('/').filter(Boolean);
 
-  if (p.length === 0 || p[0] === 'gastos') return viewGastos();
-  if (p[0] === 'tarjetas') return viewCards();
+  if (p.length === 0 || p[0] === 'gastos') return viewHome();
+  if (p[0] === 'movimientos') return viewMovements();
+  if (p[0] === 'cuentas' || p[0] === 'tarjetas') return viewAccounts();
+  if (p[0] === 'cuenta-nueva') return viewAccountForm();
+  if (p[0] === 'cuenta' && p[2] === 'editar') return viewAccountForm(p[1]);
+  if (p[0] === 'cuenta') return viewAccount(p[1]);
+  if (p[0] === 'mov-nuevo') return viewMovForm({ q });
+  if (p[0] === 'mov' && p[2] === 'editar') return viewMovForm({ id: p[1], q });
+  if (p[0] === 'etiquetas') return viewCategories('etiquetas');
   if (p[0] === 'tarjeta-nueva') return viewCardForm();
   if (p[0] === 'tarjeta' && p[2] === 'editar') return viewCardForm(p[1]);
   if (p[0] === 'tarjeta' && p[2] === 'corte') return viewStatement(p[1], p[3]);
@@ -960,9 +1405,24 @@ function route() {
   return notFound();
 }
 
+function tabbarHtml(tab) {
+  const item = (key, href, ic, label) => `<a href="${href}" ${tab === key ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`;
+  return `<div class="tabs">
+    ${item('inicio', '#/', 'house', 'Inicio')}
+    ${item('mov', '#/movimientos', 'list', 'Movimientos')}
+    <a class="plus" href="#/mov-nuevo" aria-label="Nuevo movimiento"><span class="circle">${icon('plus')}</span><span class="t">Nuevo</span></a>
+    ${item('cuentas', '#/cuentas', 'wallet', 'Cuentas')}
+    ${item('mas', '#/ajustes', 'gear', 'Ajustes')}
+  </div>`;
+}
+
 function render() {
   const view = route();
   app.innerHTML = view.html;
+  const bar = document.getElementById('tabbar');
+  bar.hidden = !view.tab;
+  document.body.classList.toggle('has-tabbar', !!view.tab);
+  if (view.tab) bar.innerHTML = tabbarHtml(view.tab);
   app.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => back()));
   view.mount?.(app);
 }

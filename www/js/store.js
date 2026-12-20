@@ -1,14 +1,18 @@
 // Datos de la app. Todo se guarda como un solo JSON (son pocos datos y así el respaldo es trivial).
 import { storageGet, storageSet } from './native.js';
-import { DEFAULT_CATEGORIES, nameError, cleanName, insertCategory, applyRename, migrateLegacy, usage } from './categories.js';
+import { DEFAULT_CATEGORIES, nameError, cleanName, insertCategory, applyRename, migrateLegacy, upgradeDefaultCategories, usage, labelUsage, renameLabel, removeLabel } from './categories.js';
+import { adjustmentFor, accountBalance } from './ledger.js';
 
 const KEY = 'odie-gastos-data';
-export const DATA_VERSION = 1;
+export const DATA_VERSION = 2;
 
 function emptyState() {
   return {
     version: DATA_VERSION,
-    cards: [],     // { id, name, last4, color, cutoffDay, dueDay }
+    cards: [],     // tarjetas de crédito: { id, name, last4, color, cutoffDay, dueDay }
+    accounts: [],  // cuentas que no son de crédito: { id, name, type, color, opening (centavos) }
+    txs: [],       // movimientos de esas cuentas: ver ledger.js
+    labels: [],    // etiquetas (nombres)
     categories: [...DEFAULT_CATEGORIES], // nombres de categorías de gastos (editables)
     expenses: [],  // { id, cardId, date, amount (centavos), category, desc }
     msi: [],       // { id, cardId, date, amount (centavos, total), months, category, desc }
@@ -47,11 +51,12 @@ export function replaceAll(data, { silent = false } = {}) {
   const base = emptyState();
   // Solo se toman los campos de esta app (así también sirve un respaldo de Odie para Android: se traen tarjetas y gastos).
   const pick = {};
-  for (const k of ['cards', 'categories', 'expenses', 'msi', 'payments']) if (k in data) pick[k] = data[k];
+  for (const k of ['cards', 'accounts', 'txs', 'labels', 'categories', 'expenses', 'msi', 'payments']) if (k in data) pick[k] = data[k];
   Object.assign(state, base, pick, { settings: { ...base.settings, ...(data.settings || {}) } });
-  for (const k of ['cards', 'expenses', 'msi', 'payments']) if (!Array.isArray(state[k])) state[k] = [];
+  for (const k of ['cards', 'accounts', 'txs', 'labels', 'expenses', 'msi', 'payments']) if (!Array.isArray(state[k])) state[k] = [];
   if (!Array.isArray(state.categories)) state.categories = [...DEFAULT_CATEGORIES];
   migrateLegacy(state);
+  upgradeDefaultCategories(state);
   if (!silent) return persist();
 }
 
@@ -64,7 +69,7 @@ export function validateBackup(data) {
 function upsert(list, item) {
   const i = list.findIndex((x) => x.id === item.id);
   if (i >= 0) list[i] = { ...list[i], ...item };
-  else list.push({ id: uid(), ...item });
+  else list.push({ id: uid(), ts: Date.now(), ...item });
 }
 
 export function saveCard(card) { upsert(state.cards, card); return persist(); }
@@ -98,6 +103,67 @@ export function deleteCategory(name) {
 }
 
 export const categoryUsage = (name) => usage(state, name);
+
+// ---------- Cuentas y movimientos ----------
+
+export const getAccount = (id) => state.accounts.find((a) => a.id === id);
+export const getTx = (id) => state.txs.find((t) => t.id === id);
+
+export async function saveAccount(acc) {
+  const item = { ...acc, id: acc.id || uid() };
+  upsert(state.accounts, item);
+  await persist();
+  return item;
+}
+
+/** Borra la cuenta y los movimientos que la tocan; los pagos de tarjeta hechos desde ella se quedan sin cuenta de origen. */
+export function deleteAccount(id) {
+  state.accounts = state.accounts.filter((a) => a.id !== id);
+  state.txs = state.txs.filter((t) => t.accountId !== id && t.toAccountId !== id);
+  for (const p of state.payments) if (p.fromAccountId === id) delete p.fromAccountId;
+  return persist();
+}
+
+/** Guarda un movimiento. Si ya existía, lo reemplaza completo (así no quedan campos viejos al cambiar de tipo). */
+export function saveTx(tx) {
+  const item = { ...tx, id: tx.id || uid(), ts: tx.ts || Date.now() };
+  const i = state.txs.findIndex((x) => x.id === item.id);
+  if (i >= 0) state.txs[i] = item; else state.txs.push(item);
+  return persist().then(() => item);
+}
+export function deleteTx(id) { state.txs = state.txs.filter((t) => t.id !== id); return persist(); }
+
+/** Ajusta el saldo de una cuenta a lo que dice el banco. Devuelve el movimiento creado, o null si ya cuadraba. */
+export async function adjustBalance(accountId, realCents, dateISO) {
+  const acc = getAccount(accountId);
+  const adj = adjustmentFor(acc, state, realCents, dateISO);
+  if (!adj) return null;
+  return saveTx(adj);
+}
+
+export const balanceOf = (id) => accountBalance(getAccount(id), state);
+
+// ---------- Etiquetas ----------
+
+export async function addLabel(name) {
+  const error = nameError(state.labels, name, null, 'etiqueta');
+  if (error) return { error };
+  const n = cleanName(name);
+  state.labels = [...state.labels, n].sort((a, b) => a.localeCompare(b, 'es'));
+  await persist();
+  return { name: n };
+}
+
+export async function renameLabelTo(oldName, newName) {
+  const error = nameError(state.labels, newName, oldName, 'etiqueta');
+  if (error) return { error };
+  renameLabel(state, oldName, newName);
+  await persist();
+  return { name: cleanName(newName) };
+}
+
+export function deleteLabel(name) { removeLabel(state, name); return persist(); }
+export const labelCount = (name) => labelUsage(state, name);
 
 export function deleteCard(id) {
   state.cards = state.cards.filter((c) => c.id !== id);

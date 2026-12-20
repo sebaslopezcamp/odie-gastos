@@ -8,6 +8,12 @@
 // Todos son de 16x16 y toman el color del texto (currentColor), así que se adaptan al modo oscuro.
 
 const PATHS = {
+  // Dibujos propios en el mismo estilo de 16x16
+  house: '<path d="M8 1.2 .6 7.9l.8.9L2.5 7.8V14a1 1 0 0 0 1 1H6.5v-4h3v4h3a1 1 0 0 0 1-1V7.8l1.1 1 .8-.9z"/>',
+  list: '<path d="M2 3h12v1.8H2zM2 7.1h12v1.8H2zM2 11.2h12V13H2z"/>',
+  wallet: '<path d="M2.5 3h9.8a1.2 1.2 0 0 1 1.2 1.2V5H3.2a.7.7 0 0 0 0 1.4H15V13a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 13V4.5A1.5 1.5 0 0 1 2.5 3m9.2 6.4a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2"/>',
+  swap: '<path d="M2 4.3h9.2V2L15 5.4l-3.8 3.4V6.5H2zM14 9.7H4.8V7.4L1 10.8l3.8 3.4v-2.3H14z"/>',
+  chart: '<path d="M1.5 9h3v5.5h-3zM6.5 5h3v9.5h-3zM11.5 1.5h3v13h-3z"/>',
   // Cubiertos (dibujo propio, mismo estilo de 16x16)
   cutlery: '<path d="M3 1h1v4H3zM5.5 1h1v4h-1zM8 1h1v4H8z"/><path d="M3 5h6v1a3 3 0 0 1-2 2.8V15H5V8.8A3 3 0 0 1 3 6z"/><path d="M12 1c1.3 0 2.2 2.3 2.2 5 0 1.3-.5 2.1-1.2 2.4V15h-2V1z"/>',
   card: '<path d="M14 3a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM2 2a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/><path d="M2 5.5a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1-.5-.5zm0 3a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5m0 2a.5.5 0 0 1 .5-.5h1a.5.5 0 0 1 0 1h-1a.5.5 0 0 1-.5-.5m3 0a.5.5 0 0 1 .5-.5h1a.5.5 0 0 1 0 1h-1a.5.5 0 0 1-.5-.5m3 0a.5.5 0 0 1 .5-.5h1a.5.5 0 0 1 0 1h-1a.5.5 0 0 1-.5-.5m3 0a.5.5 0 0 1 .5-.5h1a.5.5 0 0 1 0 1h-1a.5.5 0 0 1-.5-.5"/>',

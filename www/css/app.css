@@ -468,3 +468,38 @@ input[type=range]::-webkit-slider-runnable-track { position: relative; }
 .step-n { flex: none; width: 1.9rem; height: 1.9rem; margin-top: .55rem; border-radius: 50%; background: var(--primary-soft); color: var(--primary-text); display: grid; place-items: center; font-weight: 800; font-size: .9rem; }
 .step-row textarea { flex: 1; min-width: 0; }
 textarea { width: 100%; font: inherit; resize: vertical; }
+
+/* ---------- Barra de pestañas ---------- */
+#tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 8;
+  background: var(--surface); border-top: 1px solid var(--line);
+  padding: .3rem .4rem calc(var(--safe-bottom) + .3rem);
+}
+#tabbar .tabs { display: grid; grid-template-columns: repeat(5, 1fr); max-width: 640px; margin: 0 auto; align-items: end; }
+#tabbar a {
+  display: flex; flex-direction: column; align-items: center; gap: .1rem;
+  font-size: .68rem; font-weight: 700; color: var(--ink-2); text-decoration: none; padding: .25rem 0;
+}
+#tabbar a .ic { font-size: 1.3rem; }
+#tabbar a[aria-current=page] { color: var(--primary-text); }
+#tabbar a.plus { color: var(--primary-ink); padding-top: 0; }
+#tabbar a.plus .circle {
+  width: 3.2rem; height: 3.2rem; border-radius: 50%; background: var(--primary);
+  display: grid; place-items: center; margin-top: -1.3rem; box-shadow: 0 4px 14px rgba(0, 0, 0, .5);
+}
+#tabbar a.plus .ic { font-size: 1.6rem; }
+#tabbar a.plus span.t { color: var(--ink-2); }
+body.has-tabbar #app { padding-bottom: calc(var(--safe-bottom) + 6.5rem); }
+
+/* ---------- Movimientos ---------- */
+.date-head { margin: 1.1rem 0 .4rem; color: var(--ink-2); font-weight: 700; font-size: .9rem; text-transform: capitalize; }
+.list-item .amount.pos { color: var(--ok); }
+.tag {
+  display: inline-block; font-size: .72rem; padding: .05rem .55rem; border-radius: 999px; margin: 0 .25rem .15rem 0;
+  background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line);
+}
+.bar { height: .5rem; background: var(--surface-2); border-radius: 99px; overflow: hidden; margin-top: .3rem; }
+.bar > div { height: 100%; background: var(--primary); border-radius: 99px; }
+.balance-total { font-size: 2.1rem; font-weight: 800; letter-spacing: -.01em; }
+.neg-text { color: var(--danger); }
+select { width: 100%; }
