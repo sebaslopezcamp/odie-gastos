@@ -420,6 +420,11 @@ function viewAccounts() {
       </div></div></a>`;
   }).join('');
 
+  const archivedAccs = d.accounts.filter((a) => a.archived).map((a) =>
+    `<a class="list-item" href="#/cuenta/${a.id}"><span class="dot" style="background:${esc(a.color)}"></span>
+      <div class="grow"><b>${esc(a.name)}</b><div class="small muted">${L.ACCOUNT_TYPES[a.type] || ''}</div></div>
+      <span class="chev">${icon('chevR')}</span></a>`).join('');
+
   const cards = d.cards.map((card) => {
     const { last, open, overdue } = B.cardSummary(card, d, t);
     let lastLine = '';
@@ -448,6 +453,7 @@ function viewAccounts() {
       ${accs || cards ? '' : `<div class="panel empty"><div class="ic-big">${icon('wallet')}</div><p>Todavía no tienes cuentas.</p></div>`}
       ${accs ? `<div class="panel" style="background:transparent;box-shadow:none;padding:0 .2rem"><span class="small muted">Saldo total</span><div class="balance-total">${B.fmtMoney(L.totalBalance(d))}</div></div>${accs}` : ''}
       ${cards ? `<h2>Tarjetas de crédito</h2>${cards}` : ''}
+      ${archivedAccs ? `<h2>Archivadas</h2><div class="panel tight">${archivedAccs}</div>` : ''}
       <div class="section-actions">
         <a class="btn secondary" href="#/cuenta-nueva">${icon('plus')} Nueva cuenta</a>
         <a class="btn secondary" href="#/tarjeta-nueva">${icon('card')} Nueva tarjeta de crédito</a>
@@ -462,6 +468,7 @@ function viewAccountForm(id) {
   const st = {
     type: existing?.type || 'debit',
     color: existing?.color || COLORS[(S.state.accounts.length + S.state.cards.length) % COLORS.length],
+    archived: !!existing?.archived,
   };
   const typeChips = Object.entries(L.ACCOUNT_TYPES).map(([k, v]) =>
     `<button type="button" class="choice" data-type="${k}" aria-pressed="${k === st.type}">${v}</button>`).join('');
@@ -482,6 +489,9 @@ function viewAccountForm(id) {
           <div class="hint">Si no lo sabes, déjalo en 0. Después puedes usar “Ajustar saldo” para que coincida con tu banco.</div>
           <div class="err">Escribe una cantidad válida, por ejemplo 1500 o 1500.50</div>
         </label>
+        ${existing ? `<div class="field"><span class="label">Archivar</span>
+          <button type="button" class="choice" id="arch" aria-pressed="${st.archived}">Cuenta archivada (ya no la uso)</button>
+          <div class="hint">Una cuenta archivada no suma al saldo total ni sale al anotar movimientos, pero conservas todo su historial.</div></div>` : ''}
         <div class="section-actions">
           <button class="btn" type="submit">Guardar cuenta</button>
           ${existing ? '<button class="btn danger" type="button" id="del">Borrar cuenta</button>' : ''}
@@ -506,6 +516,10 @@ function viewAccountForm(id) {
         st.color = b.dataset.color;
         root.querySelectorAll('[data-color]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       }));
+      root.querySelector('#arch')?.addEventListener('click', (e) => {
+        st.archived = !st.archived;
+        e.currentTarget.setAttribute('aria-pressed', String(st.archived));
+      });
       f.addEventListener('submit', async (e) => {
         e.preventDefault();
         const name = f.name.value.trim();
@@ -515,7 +529,7 @@ function viewAccountForm(id) {
         if (!name) { root.querySelector('#f-name').classList.add('error'); ok = false; }
         if (Number.isNaN(opening)) { root.querySelector('#f-open').classList.add('error'); ok = false; }
         if (!ok) return;
-        await S.saveAccount({ ...(existing ? { id: existing.id } : {}), name, type: st.type, color: st.color, opening });
+        await S.saveAccount({ ...(existing ? { id: existing.id } : {}), name, type: st.type, color: st.color, opening, archived: st.archived });
         toast('Cuenta guardada', true);
         back();
       });
@@ -545,19 +559,28 @@ function viewAccount(id) {
   return {
     html: `${topbar(acc.name, { right: `<a class="icon-btn" href="#/cuenta/${id}/editar" aria-label="Editar cuenta">${icon('pencil')}</a>` })}
       <div class="panel">
-        <div class="row"><span class="dot" style="background:${esc(acc.color)}"></span><span class="muted">${L.ACCOUNT_TYPES[acc.type] || ''}</span></div>
+        <div class="row"><span class="dot" style="background:${esc(acc.color)}"></span><span class="muted">${L.ACCOUNT_TYPES[acc.type] || ''}</span>${acc.archived ? '<span class="badge">Archivada</span>' : ''}</div>
         <div class="balance-total ${bal < 0 ? 'neg-text' : ''}">${B.fmtMoney(bal)}</div>
         ${gained !== null ? `<p class="small muted" style="margin:0">Rendimientos ganados: <b>${B.fmtMoney(gained)}</b></p>` : ''}
       </div>
       <div class="btn-row" style="margin-top:.8rem">
         <button class="btn secondary" id="adjust">Ajustar saldo</button>
-        <a class="btn" href="#/mov-nuevo?acc=${id}">${icon('plus')} Movimiento</a>
+        ${acc.archived ? '<button class="btn" id="unarch">Reactivar</button>' : `<a class="btn" href="#/mov-nuevo?acc=${id}">${icon('plus')} Movimiento</a>`}
       </div>
+      ${acc.archived ? '' : '<button class="btn ghost" id="arch">Archivar esta cuenta</button>'}
       <h2>Movimientos</h2>
       ${list.length ? movGroups(shown, id) : '<div class="panel empty"><p>Esta cuenta todavía no tiene movimientos.</p></div>'}
       ${list.length > accLimit ? `<button class="btn secondary" id="more" style="margin-top:1rem">Ver más (${list.length - accLimit} restantes)</button>` : ''}`,
     mount(root) {
       root.querySelector('#more')?.addEventListener('click', () => { accLimit += 100; render(); });
+      root.querySelector('#arch')?.addEventListener('click', async () => {
+        if (await confirmModal({ title: `¿Archivar ${acc.name}?`, text: 'Dejará de sumar al saldo total y de salir al anotar movimientos. Su historial se conserva y la puedes reactivar cuando quieras.', ok: 'Sí, archivar' })) {
+          await S.saveAccount({ id, archived: true }); toast('Cuenta archivada', true); location.replace('#/cuentas');
+        }
+      });
+      root.querySelector('#unarch')?.addEventListener('click', async () => {
+        await S.saveAccount({ id, archived: false }); toast('Cuenta reactivada', true); render();
+      });
       root.querySelector('#adjust').addEventListener('click', async () => {
         const v = await promptModal({
           title: '¿Cuánto dice tu banco que tienes?', ok: 'Continuar', max: 14, mode: 'decimal', placeholder: 'Saldo real de hoy',
@@ -631,7 +654,7 @@ function viewMovForm({ id, q }) {
     html: `${topbar(editing ? 'Editar movimiento' : 'Nuevo movimiento')}<div id="mf"></div>`,
     mount(root) {
       const box = root.querySelector('#mf');
-      const accChips = (attr, selected, withCards) => `<div class="choices">${d.accounts.filter((a) => !a.archived).map((a) =>
+      const accChips = (attr, selected, withCards) => `<div class="choices">${d.accounts.filter((a) => !a.archived || a.id === selected).map((a) =>
         `<button type="button" class="choice" data-${attr}="${a.id}" aria-pressed="${a.id === selected}"><span class="dot" style="background:${esc(a.color)}"></span>${esc(a.name)}</button>`).join('')}
         ${withCards ? d.cards.map((c) => `<button type="button" class="choice" data-card="${c.id}" aria-pressed="false"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)} <span class="small muted">(crédito)</span></button>`).join('') : ''}</div>`;
 
