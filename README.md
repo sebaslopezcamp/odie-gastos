@@ -16,14 +16,18 @@ y guárdalo en Archivos / iCloud Drive. También sirve un respaldo de Odie para 
 
 ## Avisos
 
-iOS no deja que las apps web programen notificaciones, así que Ajustes → "Agregar al calendario" genera un archivo `.ics`
-con el corte y la fecha límite de cada tarjeta (12 meses) y un aviso incluido. Los eventos tienen un identificador fijo:
-si lo vuelves a abrir, se actualizan en vez de duplicarse.
+No hay avisos: iOS no deja que las apps web programen notificaciones sin un servidor. La pantalla principal muestra qué tarjeta
+toca pagar y para cuándo.
+
+## Actualizaciones
+
+Al subir cambios a `main`, GitHub Pages publica la versión nueva. En el iPhone: abre la app, ciérrala por completo y vuelve a abrirla
+(a veces dos veces). **No borres el ícono**: iOS borra también los datos de la app (haz un respaldo antes si lo haces).
 
 ## Desarrollo
 
 ```
-npm test        # pruebas de cálculos y calendario
+npm test        # pruebas de cálculos y categorías
 npm run serve   # servidor local en http://localhost:8080
 ```
 

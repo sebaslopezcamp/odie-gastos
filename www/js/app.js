@@ -1,7 +1,6 @@
 import * as S from './store.js';
 import * as B from './billing.js';
 import * as N from './native.js';
-import { buildIcs } from './ics.js';
 import { icon } from './icons.js';
 import { nameError } from './categories.js';
 
@@ -872,28 +871,8 @@ function viewCategories(kind = 'gastos') {
 
 function viewSettings() {
   const s = data().settings;
-  const days = [1, 2, 3, 5, 7];
   return {
     html: `${topbar('Ajustes')}
-      <h2>Tamaño de letra</h2>
-      <div class="panel stack">
-        <div class="slider-row"><span class="a-small" aria-hidden="true">A</span>
-          <div class="range-wrap">          <input type="range" id="scale" min="0.85" max="1.55" step="0.1" value="${s.textScale}" aria-label="Tamaño de letra"><div class="ticks" aria-hidden="true">${'<i></i>'.repeat(8)}</div></div>
-          <span class="a-big" aria-hidden="true">A</span></div>
-        <p class="muted" style="margin:0">Así se verá el texto de la app. Mueve la barra para hacerlo más chico o más grande.</p>
-      </div>
-
-      <h2>Avisos en tu calendario</h2>
-      <div class="panel stack">
-        <p>El iPhone no deja que las apps web programen avisos. Mejor te genero un calendario con el corte y la fecha límite de cada tarjeta (12 meses) y el aviso ya viene incluido.</p>
-        <p><b>¿Cuántos días antes de la fecha límite?</b></p>
-        <div class="choices">${days.map((n) => `<button class="choice square" data-rdays="${n}" aria-pressed="${s.reminderDays === n}">${n}</button>`).join('')}</div>
-        <button class="btn" id="ics">${icon('calendar')} Agregar al calendario</button>
-        <button class="btn secondary" id="ics-data">Probar otra forma</button>
-        <button class="btn ghost" id="ics-share">Compartir archivo (.ics)</button>
-        <p class="small muted">Se abre la hoja de iOS para agregar los eventos; elige el calendario y confirma. Si cambias una tarjeta o pasan los meses, vuelve a generarlo.</p>
-      </div>
-
       <h2>Categorías</h2>
       <a class="panel" href="#/categorias"><div class="row between"><span>Categorías de gastos</span><span class="chev">${icon('chevR')}</span></div></a>
 
@@ -909,29 +888,6 @@ function viewSettings() {
 
       <p class="center small muted" style="margin-top:2rem">Odie Gastos · versión ${APP_VERSION}</p>`,
     mount(root) {
-      const scale = root.querySelector('#scale');
-      const ticks = [...root.querySelectorAll('.ticks i')];
-    const mark = () => { const k = Math.round((+scale.value - +scale.min) / +scale.step); ticks.forEach((t, n) => t.classList.toggle('hide', n === k)); };
-    mark();
-    scale.addEventListener('input', () => { mark(); S.state.settings.textScale = +scale.value; applyScale(); });
-      scale.addEventListener('change', () => S.saveSettings({ textScale: +scale.value }));
-      root.querySelectorAll('[data-rdays]').forEach((b) => b.addEventListener('click', async () => {
-        await S.saveSettings({ reminderDays: +b.dataset.rdays }); render();
-      }));
-      const icsText = () => (data().cards.length ? buildIcs(data(), today()) : null);
-      const direct = (mode) => () => {
-        const ics = icsText();
-        if (!ics) { toast('Primero agrega una tarjeta'); return; }
-        if (!N.openFileDirect(ics, 'text/calendar', mode)) toast('No se pudo abrir. Prueba la otra forma o comparte el archivo');
-      };
-      root.querySelector('#ics').addEventListener('click', direct('blob'));
-      root.querySelector('#ics-data').addEventListener('click', direct('data'));
-      root.querySelector('#ics-share').addEventListener('click', async () => {
-        const ics = icsText();
-        if (!ics) { toast('Primero agrega una tarjeta'); return; }
-        try { await N.shareFile('odie-gastos-calendario.ics', ics, 'text/calendar'); }
-        catch (err) { if (!/cancel|abort/i.test(String(err))) toast('No se pudo generar el calendario'); }
-      });
       root.querySelector('#backup').addEventListener('click', async () => {
         const json = JSON.stringify({ app: 'odie-gastos', exportedAt: new Date().toISOString(), ...S.state }, null, 2);
         try {
@@ -960,7 +916,6 @@ function viewSettings() {
           if (!ok) return;
           delete parsed.app; delete parsed.exportedAt;
           await S.replaceAll(parsed);
-          applyScale();
           toast('Respaldo recuperado', true);
           location.replace('#/');
         } catch {
@@ -1019,15 +974,11 @@ window.addEventListener('hashchange', () => {
   window.scrollTo(0, 0);
 });
 
-function applyScale() {
-  document.documentElement.style.fontSize = `${20 * (S.state.settings.textScale || 1)}px`;
-}
-
 // ---------- Arranque ----------
 
 (async function start() {
+  document.documentElement.style.fontSize = '17px'; // letra pequeña fija (antes era ajustable)
   await S.load();
-  applyScale();
   if (!location.hash) location.replace('#/');
   trackNav();
   render();

@@ -13,7 +13,7 @@ function emptyState() {
     expenses: [],  // { id, cardId, date, amount (centavos), category, desc }
     msi: [],       // { id, cardId, date, amount (centavos, total), months, category, desc }
     payments: [],  // { id, cardId, cutoff, amount (centavos), date }
-    settings: { textScale: 1.15, notify: true, reminderDays: 3, lastBackup: null },
+    settings: { lastBackup: null },
   };
 }
 
