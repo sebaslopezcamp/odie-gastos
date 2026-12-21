@@ -201,7 +201,7 @@ function categoryModal({ title, name = '', iconName = 'tag', ok = 'Guardar', val
     root.querySelector('.modal-backdrop').addEventListener('click', (e) => {
       if (e.target.classList.contains('modal-backdrop')) { root.innerHTML = ''; resolve(null); }
     });
-    setTimeout(() => { input.focus(); input.select(); root.querySelector('#icon-grid [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }); }, 100);
+    setTimeout(() => { if (!name) input.focus(); root.querySelector('#icon-grid [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }); }, 100);
   });
 }
 
@@ -1822,7 +1822,7 @@ function viewCategories(kind = 'gastos') {
     : { title: 'Categorías de gastos', noun: 'categoría', list: d.categories, state: () => S.state.categories, usage: S.categoryUsage, add: S.addCategory, rename: S.renameCategory, remove: S.deleteCategory,
     intro: 'Son las opciones que ves al anotar un gasto.', one: 'gasto', none: 'Sin gastos',
     keep: (n) => `Los ${n} gasto(s) que la usan no se borran; conservan su categoría pero ya no saldrá como opción.`, plain: 'Ya no saldrá como opción al anotar un gasto.', empty: 'No hay categorías. Crea la primera.' };
-  const rows = cfg.list.map((c) => {
+  const rows = (labels ? cfg.list : [...cfg.list].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }))).map((c) => {
     const n = cfg.usage(c);
     return `<div class="list-item">
       ${labels ? '' : catBadge(c)}

@@ -616,3 +616,6 @@ button { color: inherit; }
 .topbar { top: var(--safe-top); }
 .topbar::before { content: ''; position: absolute; left: -1rem; right: -1rem; bottom: 100%; height: calc(var(--safe-top) + 1rem); background: var(--bg); }
 .mov-row { padding-left: .6rem; padding-right: .9rem; }
+
+/* Botones de editar y borrar: rectángulos redondeados, como el ícono de la categoría */
+.list-item > .icon-btn { border-radius: 10px; }
