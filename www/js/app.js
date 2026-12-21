@@ -423,9 +423,12 @@ function viewMovements(q) {
       ${sel('acc', mf.acc, d.accounts.map((a) => [a.id, a.archived ? `${a.name} (archivada)` : a.name]), 'Todas las cuentas')}
       ${sel('cat', mf.cat, cats.map((c) => [c, c]), 'Todas las categorías')}
       ${sel('label', mf.label, d.labels.map((l) => [l, l]), 'Todas las etiquetas')}
-      <div class="row" style="gap:.5rem;align-items:flex-end">
-        <label class="grow"><span class="label small">Desde</span><input type="date" data-f="from" value="${esc(mf.from)}"></label>
-        <label class="grow"><span class="label small">Hasta</span><input type="date" data-f="to" value="${esc(mf.to)}"></label></div>
+      <div class="datepair">
+        ${['from', 'to'].map((k) => `<div class="datecell"><span class="label small">${k === 'from' ? 'Desde' : 'Hasta'}</span>
+          <div class="datebox"><span class="datebox-text ${mf[k] ? '' : 'empty'}" data-dt="${k}">${mf[k] ? dayHead(mf[k]) : 'Sin límite'}</span>
+            <input type="date" data-f="${k}" value="${esc(mf[k])}" aria-label="${k === 'from' ? 'Desde' : 'Hasta'}">
+            <button type="button" class="clear-btn" data-dclear="${k}" aria-label="Quitar fecha" ${mf[k] ? '' : 'hidden'}>${icon('x')}</button></div></div>`).join('')}
+      </div>
       <button class="btn ghost" id="fclear">Limpiar filtros</button>
     </div>`;
 
@@ -449,10 +452,10 @@ function viewMovements(q) {
   return {
     tab: 'mov',
     html: `${topbar('Movimientos', { backBtn: false, right: `<a class="icon-btn" href="#/reportes" aria-label="Reportes">${icon('chart')}</a>` })}
-      <div class="row" style="gap:.5rem;margin-bottom:.6rem">
-        <div class="search-wrap grow"><input type="text" id="q" placeholder="Buscar comercio, nota, categoría…" value="${esc(mf.q)}" autocomplete="off" enterkeyhint="search">
+      <div class="row" style="gap:.5rem;margin-bottom:.6rem;align-items:stretch">
+        <div class="search-wrap grow"><input type="text" id="q" placeholder="Buscar movimientos…" value="${esc(mf.q)}" autocomplete="off" enterkeyhint="search">
           <button type="button" class="clear-btn" id="qclear" aria-label="Borrar búsqueda" ${mf.q ? '' : 'hidden'}>${icon('x')}</button></div>
-        <button class="choice" id="ftoggle" aria-label="Filtros" aria-pressed="${mfActive() > 0}" style="flex:none">${icon('filter')}${mfActive() ? `<span class="count">${mfActive()}</span>` : ''}</button>
+        <button class="choice square" id="ftoggle" aria-label="Filtros" aria-pressed="${mfActive() > 0}" style="flex:none">${icon('filter')}${mfActive() ? `<span class="count">${mfActive()}</span>` : ''}</button>
       </div>
       <div id="panel-wrap">${panel()}</div>
       <div id="mlist">${listHtml()}</div>`,
@@ -473,10 +476,23 @@ function viewMovements(q) {
         mfOpen = !mfOpen;
         root.querySelector('#fpanel').hidden = !mfOpen;
       });
-      root.querySelectorAll('[data-f]').forEach((el) => el.addEventListener('change', () => { mf[el.dataset.f] = el.value; movLimit = 60; redraw(); }));
+      const showDate = (k) => {
+        const t = root.querySelector(`[data-dt="${k}"]`);
+        t.textContent = mf[k] ? dayHead(mf[k]) : 'Sin límite';
+        t.classList.toggle('empty', !mf[k]);
+        root.querySelector(`[data-dclear="${k}"]`).hidden = !mf[k];
+        root.querySelector(`input[data-f="${k}"]`).value = mf[k];
+      };
+      root.querySelectorAll('[data-f]').forEach((el) => el.addEventListener('change', () => {
+        mf[el.dataset.f] = el.value; movLimit = 60;
+        if (el.type === 'date') showDate(el.dataset.f);
+        redraw();
+      }));
+      root.querySelectorAll('[data-dclear]').forEach((b) => b.addEventListener('click', () => { mf[b.dataset.dclear] = ''; showDate(b.dataset.dclear); movLimit = 60; redraw(); }));
       root.querySelector('#fclear').addEventListener('click', () => {
         mf = { ...mf, type: '', acc: '', cat: '', label: '', from: '', to: '' };
         root.querySelectorAll('[data-f]').forEach((el) => { el.value = ''; });
+        showDate('from'); showDate('to');
         redraw();
       });
     },
