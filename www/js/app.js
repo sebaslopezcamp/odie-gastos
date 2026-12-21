@@ -1118,7 +1118,7 @@ function viewAccount(id) {
   return {
     html: `${topbar(acc.name, { right: `<a class="icon-btn" href="#/cuenta/${id}/editar" aria-label="Editar cuenta">${icon('pencil')}</a>` })}
       <div class="acc-sticky"><div class="panel" style="margin:0">
-        <div class="row">${badgeFor(acc, false, true)}<span class="muted grow">${L.ACCOUNT_TYPES[acc.type] || ''}</span>${acc.archived ? '<span class="badge">Archivada</span>' : ''}<button type="button" class="icon-btn sm" id="adjust" aria-label="Ajustar saldo">${icon('pencil')}</button></div>
+        <div class="row">${badgeFor(acc, false, true)}<span class="muted grow">${L.ACCOUNT_TYPES[acc.type] || ''}</span>${acc.archived ? '<span class="badge">Archivada</span>' : ''}<button type="button" class="icon-btn sm" id="adjust" aria-label="Ajustar saldo">${icon('adjust')}</button></div>
         <div class="balance-total ${bal < 0 ? 'neg-text' : ''}">${B.fmtMoney(bal)}</div>
         ${gained !== null ? `<p class="small muted" style="margin:0">Rendimientos ganados: <b>${B.fmtMoney(gained)}</b></p>` : ''}
       </div></div>
