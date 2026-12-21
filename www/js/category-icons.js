@@ -1,73 +1,68 @@
-// Íconos de las categorías (Bootstrap Icons). Cada categoría tiene uno por defecto y se puede cambiar.
+// Íconos de las categorías (Tabler Icons). Cada categoría tiene uno por defecto y se puede cambiar.
 // Lógica pura, para poder probarla.
 
 export const DEFAULT_CATEGORY_ICON = {
-  "Food & Drinks": "cup-hot",
+  "Food & Drinks": "coffee",
   "Groceries": "basket",
   "Restaurant, fast-food": "egg-fried",
-  "Shopping": "bag",
-  "Clothes & Footwear": "handbag",
-  "Home, garden": "flower1",
-  "Housing": "house-door",
-  "Fuel": "fuel-pump",
-  "Public transport": "bus-front",
-  "Taxi": "taxi-front",
-  "Parking": "p-square",
-  "Vehicle": "car-front",
-  "Vehicle maintenance": "wrench-adjustable",
-  "Long distance": "signpost-split",
-  "Transportation": "train-front",
-  "Subscriptions": "arrow-repeat",
-  "Telephony, mobile phone": "telephone",
-  "Communication, PC": "pc-display",
-  "Software, apps, games": "controller",
-  "TV, Streaming": "tv",
+  "Shopping": "shopping-bag",
+  "Clothes & Footwear": "hanger",
+  "Home, garden": "flower",
+  "Housing": "home",
+  "Fuel": "gas-station",
+  "Public transport": "bus",
+  "Taxi": "car",
+  "Parking": "parking",
+  "Vehicle": "car",
+  "Vehicle maintenance": "tool",
+  "Long distance": "road-sign",
+  "Transportation": "train",
+  "Subscriptions": "repeat",
+  "Telephony, mobile phone": "phone",
+  "Communication, PC": "device-desktop",
+  "Software, apps, games": "device-gamepad-2",
+  "TV, Streaming": "device-tv",
   "Electronics, accessories": "headphones",
-  "Health care, doctor": "heart-pulse",
+  "Health care, doctor": "heart-rate-monitor",
   "Health and beauty": "scissors",
-  "Active sport, fitness": "bicycle",
+  "Active sport, fitness": "bike",
   "Hobbies": "palette",
-  "Culture, sport events": "ticket-perforated",
-  "Life & Entertainment": "film",
+  "Culture, sport events": "ticket",
+  "Life & Entertainment": "movie",
   "Life events": "calendar-event",
-  "Leisure time": "cup-straw",
-  "Holiday, trips, hotels": "airplane",
+  "Leisure time": "glass-full",
+  "Holiday, trips, hotels": "plane",
   "Gifts, joy": "gift",
   "Gifts": "gift",
   "Charity, gifts": "heart",
-  "Jewels, accessories": "gem",
+  "Jewels, accessories": "diamond",
   "Stationary, Arts & Crafts": "brush",
   "School": "backpack",
-  "Education, development": "mortarboard",
-  "Pets, animals": "emoji-smile",
+  "Education, development": "school",
+  "Pets, animals": "paw",
   "Maintenance, repairs": "tools",
-  "Financial expenses": "bank",
+  "Financial expenses": "building-bank",
   "Credit cards": "credit-card",
   "Charges, Fees": "receipt",
-  "Taxes": "percent",
-  "Wage, invoices": "cash-coin",
-  "Refunds (tax, purchase)": "arrow-counterclockwise",
+  "Taxes": "percentage",
+  "Wage, invoices": "coins",
+  "Refunds (tax, purchase)": "arrow-back-up",
   "Sale": "tag",
-  "Income": "graph-up-arrow",
+  "Income": "trending-up",
   "Súper": "basket",
-  "Gasolina": "fuel-pump",
-  "Farmacia": "capsule",
+  "Gasolina": "gas-station",
+  "Farmacia": "pill",
   "Restaurante": "egg-fried",
-  "Ropa": "handbag",
-  "Servicios": "lightning-charge",
+  "Ropa": "hanger",
+  "Servicios": "bolt",
   "Regalo": "gift",
-  "Casa": "house-door",
-  "Otro": "three-dots"
+  "Casa": "home",
+  "Otro": "dots"
 };
-
-/** Íconos que se pueden elegir para una categoría. */
-export const CATEGORY_PICKER = ["cup-hot", "basket", "egg-fried", "bag", "handbag", "flower1", "house-door", "fuel-pump", "bus-front", "taxi-front", "p-square", "car-front", "wrench-adjustable", "signpost-split", "train-front", "arrow-repeat", "telephone", "pc-display", "controller", "tv", "headphones", "heart-pulse", "scissors", "bicycle", "palette", "ticket-perforated", "film", "calendar-event", "cup-straw", "airplane", "gift", "heart", "gem", "brush", "backpack", "mortarboard", "emoji-smile", "tools", "bank", "credit-card", "receipt", "percent", "cash-coin", "arrow-counterclockwise", "tag", "graph-up-arrow", "capsule", "lightning-charge", "three-dots", "wifi", "droplet", "book", "music-note-beamed", "laptop", "camera", "shield-check", "star", "trophy", "lightbulb", "cash-stack", "wallet2", "piggy-bank", "cart", "shop", "phone", "briefcase", "balloon", "umbrella", "globe", "flag", "bell", "key", "people", "person", "moon-stars", "sun", "tree", "cup", "basket2", "hammer", "scooter", "bandaid", "hospital"];
 
 export const FALLBACK_CATEGORY_ICON = 'tag';
 
-/** Ícono (nombre de Bootstrap) de una categoría: el elegido, el de la lista base o uno genérico. */
+/** Ícono (nombre de Tabler) de una categoría: el elegido, el de la lista base o uno genérico. */
 export function categoryIconName(state, name) {
-  const own = state.categoryIcons?.[name];
-  if (own && CATEGORY_PICKER.includes(own)) return own;
-  return DEFAULT_CATEGORY_ICON[name] || FALLBACK_CATEGORY_ICON;
+  return state.categoryIcons?.[name] || DEFAULT_CATEGORY_ICON[name] || FALLBACK_CATEGORY_ICON;
 }

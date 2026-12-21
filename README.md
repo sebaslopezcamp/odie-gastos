@@ -48,3 +48,8 @@ npm run serve   # servidor local en http://localhost:8080
 ```
 
 Cuando publiques cambios, sube el número de `VERSION` en `www/sw.js` para que el teléfono baje la versión nueva.
+
+
+## Íconos
+
+Los íconos son de [Tabler Icons](https://tabler.io/icons) (licencia MIT, © Paweł Kuna). `www/js/icons.js` trae los de la interfaz y los sugeridos; `www/js/icons-catalog.js` trae el catálogo completo y solo se descarga al buscar un ícono.

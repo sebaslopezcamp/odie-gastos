@@ -1,6 +1,7 @@
 // Datos de la app. Todo se guarda como un solo JSON (son pocos datos y así el respaldo es trivial).
 import { storageGet, storageSet } from './native.js';
 import { categoryIconName } from './category-icons.js';
+import { OLD_ICON_MAP, registerIcons } from './icons.js';
 import { DEFAULT_CATEGORIES, nameError, cleanName, insertCategory, applyRename, migrateLegacy, upgradeDefaultCategories, usage, labelUsage, renameLabel, removeLabel } from './categories.js';
 import { adjustmentFor, accountBalance, nowTime, timeOf } from './ledger.js';
 
@@ -15,6 +16,8 @@ function emptyState() {
     txs: [],       // movimientos de esas cuentas: ver ledger.js
     labels: [],    // etiquetas (nombres)
     categories: [...DEFAULT_CATEGORIES], // nombres de categorías de gastos (editables)
+    iconLib: 'tabler', // librería de íconos de los datos guardados (los respaldos viejos traían Bootstrap)
+    iconPaths: {}, // trazos de íconos elegidos del catálogo completo (nombre → svg), para que se vean sin descargarlo
     categoryIcons: {}, // ícono elegido por categoría (nombre → ícono de Bootstrap); las demás usan el de la lista base
     expenses: [],  // { id, cardId, date, amount (centavos), category, desc }
     msi: [],       // { id, cardId, date, amount (centavos, total), months, category, desc }
@@ -57,15 +60,41 @@ function backfillTimes(st) {
 }
 
 /** Reemplaza todo (al cargar o al recuperar un respaldo). */
+/** Datos guardados con Bootstrap Icons: cambia cada ícono elegido por su equivalente en Tabler (una sola vez). */
+export function migrateIcons(st) {
+  if (st.iconLib === 'tabler') return;
+  const conv = (n) => OLD_ICON_MAP[n] || null;
+  for (const item of [...(st.accounts || []), ...(st.cards || [])]) {
+    if (item.icon) { const m = conv(item.icon); if (m) item.icon = m; else delete item.icon; }
+  }
+  for (const [k, v] of Object.entries(st.categoryIcons || {})) {
+    const m = conv(v);
+    if (m) st.categoryIcons[k] = m; else delete st.categoryIcons[k];
+  }
+  st.iconLib = 'tabler';
+}
+
+/** Guarda los trazos de un ícono elegido del catálogo completo para poder dibujarlo sin descargarlo otra vez. */
+export function rememberIcon(name, markup) {
+  if (!name || !markup) return;
+  state.iconPaths[name] = markup;
+  registerIcons({ [name]: markup });
+  return persist();
+}
+
 export function replaceAll(data, { silent = false } = {}) {
   const base = emptyState();
   // Solo se toman los campos de esta app (así también sirve un respaldo de Odie para Android: se traen tarjetas y gastos).
   const pick = {};
-  for (const k of ['cards', 'accounts', 'txs', 'labels', 'categories', 'categoryIcons', 'expenses', 'msi', 'payments', 'recurring']) if (k in data) pick[k] = data[k];
+  for (const k of ['cards', 'accounts', 'txs', 'labels', 'categories', 'categoryIcons', 'iconLib', 'iconPaths', 'expenses', 'msi', 'payments', 'recurring']) if (k in data) pick[k] = data[k];
+  pick.iconLib = data.iconLib || 'bootstrap'; // sin marca = datos con la librería anterior
   Object.assign(state, base, pick, { settings: { ...base.settings, ...(data.settings || {}) } });
   for (const k of ['cards', 'accounts', 'txs', 'labels', 'expenses', 'msi', 'payments', 'recurring']) if (!Array.isArray(state[k])) state[k] = [];
   if (!Array.isArray(state.categories)) state.categories = [...DEFAULT_CATEGORIES];
   if (!state.categoryIcons || typeof state.categoryIcons !== 'object' || Array.isArray(state.categoryIcons)) state.categoryIcons = {};
+  if (!state.iconPaths || typeof state.iconPaths !== 'object' || Array.isArray(state.iconPaths)) state.iconPaths = {};
+  migrateIcons(state);
+  registerIcons(state.iconPaths);
   migrateLegacy(state);
   upgradeDefaultCategories(state);
   backfillTimes(state);

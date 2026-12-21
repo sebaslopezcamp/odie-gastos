@@ -3,12 +3,12 @@ import * as B from './billing.js';
 import * as L from './ledger.js';
 import * as W from './wallet-import.js';
 import * as R from './recurring.js';
-import { PICKER_ICONS, itemIcon } from './icons.js';
+import { PICKER_ICONS, SUGGESTED_ICONS, itemIcon, registerIcons } from './icons.js';
 import { nowTime as nowTimeStr } from './ledger.js';
 import * as N from './native.js';
 import { icon } from './icons.js';
 import { nameError } from './categories.js';
-import { CATEGORY_PICKER, categoryIconName } from './category-icons.js';
+import { categoryIconName } from './category-icons.js';
 
 const APP_VERSION = '0.1.0';
 const COLORS = ['#0B4EA2', '#C8102E', '#1E7B4B', '#5B2A86', '#E06A00', '#59636E', '#A8862A', '#00807F', '#D6336C', '#5D6D7E'];
@@ -145,7 +145,7 @@ function bindWhenField(scope) {
 
 // ---------- Categorías con ícono ----------
 
-const catBadge = (name) => `<span class="cbadge">${icon('bi:' + categoryIconName(S.state, name))}</span>`;
+const catBadge = (name) => `<span class="cbadge">${icon('ti:' + categoryIconName(S.state, name))}</span>`;
 
 /** Campo de categoría: desplegable con el ícono de cada una. El valor se guarda en un input oculto name="category". */
 function catFieldHtml(cats, selected) {
@@ -179,18 +179,14 @@ function categoryModal({ title, name = '', iconName = 'tag', ok = 'Guardar', val
             <input type="text" id="cm-input" maxlength="24" value="${esc(name)}" placeholder="Nombre" autocomplete="off">
             <div class="err" id="cm-err"></div>
           </label>
-          <div class="field"><span class="label">Ícono</span><div class="icon-grid" id="cm-icons">${CATEGORY_PICKER.map((n) =>
-            `<button type="button" class="icon-pick" data-ci="${n}" aria-pressed="${n === chosen}" aria-label="${n}">${icon('bi:' + n)}</button>`).join('')}</div></div>
+          ${iconPickerHtml(chosen, SUGGESTED_ICONS)}
           <button class="btn" data-r="1">${esc(ok)}</button>
           <button class="btn ghost" data-r="0">Cancelar</button>
         </div>
       </div>`;
     const input = root.querySelector('#cm-input');
     const field = input.closest('.field');
-    root.querySelectorAll('[data-ci]').forEach((b) => b.addEventListener('click', () => {
-      chosen = b.dataset.ci;
-      root.querySelectorAll('[data-ci]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    }));
+    bindIconPicker(root, (n) => { chosen = n; });
     const submit = () => {
       const err = validate(input.value);
       if (err) { root.querySelector('#cm-err').textContent = err; field.classList.add('error'); input.focus(); return; }
@@ -205,7 +201,7 @@ function categoryModal({ title, name = '', iconName = 'tag', ok = 'Guardar', val
     root.querySelector('.modal-backdrop').addEventListener('click', (e) => {
       if (e.target.classList.contains('modal-backdrop')) { root.innerHTML = ''; resolve(null); }
     });
-    setTimeout(() => { input.focus(); input.select(); root.querySelector('[data-ci][aria-pressed=true]')?.scrollIntoView({ block: 'center' }); }, 100);
+    setTimeout(() => { input.focus(); input.select(); root.querySelector('#icon-grid [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }); }, 100);
   });
 }
 
@@ -386,8 +382,8 @@ function topbar(title, { backBtn = true, right = '' } = {}) {
   </header>`;
 }
 
-const DEF_ICON = { cash: 'cash-stack', debit: 'bank', vouchers: 'basket', yield: 'piggy-bank' };
-const acctIcon = (a) => itemIcon(a.icon, DEF_ICON[a.type] || 'wallet2');
+const DEF_ICON = { cash: 'cash', debit: 'building-bank', vouchers: 'basket', yield: 'pig-money' };
+const acctIcon = (a) => itemIcon(a.icon, DEF_ICON[a.type] || 'wallet');
 const cardIcon = (c) => itemIcon(c.icon, 'credit-card');
 /** Cuadrito de color con el ícono de la cuenta o tarjeta. */
 function badgeFor(item, isCard = false, sm = false) {
@@ -446,15 +442,92 @@ function bindColors(root, st) {
   });
 }
 
-function iconPickerHtml(selected) {
-  return `<div class="field"><span class="label">Ícono</span><div class="icon-grid" id="icon-grid">${PICKER_ICONS.map((n) =>
-    `<button type="button" class="icon-pick" data-icon="${n}" aria-pressed="${n === selected}" aria-label="${n}">${icon('bi:' + n)}</button>`).join('')}</div></div>`;
+// ---------- Selector de íconos con buscador (Tabler Icons) ----------
+
+// Palabras comunes en español → términos de búsqueda en inglés (el catálogo está en inglés)
+const ES_EN = {
+  perro: 'dog', gato: 'cat', mascota: 'paw pet', mascotas: 'paw pet', casa: 'home house', hogar: 'home', coche: 'car', carro: 'car', auto: 'car', camion: 'truck', moto: 'motorbike',
+  comida: 'food', comer: 'food', restaurante: 'restaurant', cafe: 'coffee', cerveza: 'beer', vino: 'wine', pan: 'bread', carne: 'meat', fruta: 'apple fruit', pizza: 'pizza', hamburguesa: 'burger',
+  super: 'shopping cart basket', mercado: 'basket market', compras: 'shopping bag', tienda: 'store shop', ropa: 'shirt hanger', zapato: 'shoe', zapatos: 'shoe',
+  gasolina: 'gas station fuel', gasolinera: 'gas station', transporte: 'bus train', autobus: 'bus', tren: 'train', avion: 'plane', viaje: 'plane luggage travel', hotel: 'bed hotel', playa: 'beach',
+  salud: 'heart health', medico: 'stethoscope doctor', doctor: 'stethoscope', farmacia: 'pill pharmacy', medicina: 'pill', dentista: 'dental', gimnasio: 'barbell gym', deporte: 'ball sport', ejercicio: 'run barbell',
+  telefono: 'phone', celular: 'device-mobile phone', internet: 'wifi', luz: 'bolt electricity', electricidad: 'bolt', agua: 'droplet water', gas: 'flame gas', renta: 'home rent', alquiler: 'home rent',
+  banco: 'bank', tarjeta: 'credit card', dinero: 'cash money', efectivo: 'cash', ahorro: 'pig piggy savings', ahorros: 'pig savings', inversion: 'trending chart', impuestos: 'tax receipt', factura: 'invoice receipt',
+  regalo: 'gift', fiesta: 'confetti party', cumpleanos: 'cake birthday', boda: 'ring heart', escuela: 'school', libro: 'book', libros: 'book', musica: 'music', cine: 'movie', juego: 'gamepad', juegos: 'gamepad dice',
+  trabajo: 'briefcase', oficina: 'building briefcase', sueldo: 'cash wage', nomina: 'cash wage', bebe: 'baby', ninos: 'kid baby', herramientas: 'tools tool', reparacion: 'tools repair', limpieza: 'wash clean',
+  seguro: 'shield insurance', suscripcion: 'repeat subscription', tele: 'device-tv', television: 'device-tv', computadora: 'device-desktop laptop', foto: 'camera', belleza: 'scissors beauty', peluqueria: 'scissors',
+  planta: 'plant', jardin: 'flower plant', mueble: 'sofa', muebles: 'sofa', donacion: 'heart donation charity', caridad: 'heart charity', estacionamiento: 'parking', taxi: 'car taxi', uber: 'car taxi',
+};
+const norm = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+let catalogP = null;
+const loadCatalog = () => (catalogP ||= import('./icons-catalog.js').then((m) => m.default));
+
+/** Busca en el catálogo por nombre o etiquetas, en español o inglés. Devuelve hasta `max` nombres. */
+function searchIcons(cat, query, max = 90) {
+  const words = norm(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const groups = words.map((w) => [w, ...(ES_EN[w] ? ES_EN[w].split(' ') : [])]);
+  const scored = [];
+  for (const [name, [tags]] of Object.entries(cat)) {
+    let total = 0;
+    for (const variants of groups) {
+      let best = 0;
+      for (const v of variants) {
+        if (name === v) best = Math.max(best, 5);
+        else if (name.startsWith(v)) best = Math.max(best, 4);
+        else if (name.includes(v)) best = Math.max(best, 3);
+        else if ((' ' + tags + ' ').includes(' ' + v)) best = Math.max(best, 2);
+      }
+      if (!best) { total = 0; break; }
+      total += best;
+    }
+    if (total) scored.push([total, name]);
+  }
+  return scored.sort((a, b) => b[0] - a[0] || a[1].length - b[1].length).slice(0, max).map((x) => x[1]);
+}
+
+const iconCell = (n, on) => `<button type="button" class="icon-pick" data-icon="${n}" aria-pressed="${on}" aria-label="${n}">${icon('ti:' + n)}</button>`;
+
+/** Selector de íconos: sugeridos a la vista y buscador sobre más de 5,000. */
+function iconPickerHtml(selected, list = PICKER_ICONS) {
+  const shown = selected && !list.includes(selected) ? [selected, ...list] : list;
+  return `<div class="field icon-picker" data-iconlist="${esc(list.join(','))}"><span class="label">Ícono</span>
+    <div class="search-wrap" style="margin-bottom:.6rem"><input type="search" class="icon-search" placeholder="Buscar: perro, farmacia, coffee…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <div class="icon-grid scroll" id="icon-grid">${shown.map((n) => iconCell(n, n === selected)).join('')}</div><div class="hint icon-msg" hidden></div></div>`;
 }
 function bindIconPicker(root, onPick) {
-  root.querySelectorAll('[data-icon]').forEach((b) => b.addEventListener('click', () => {
-    onPick(b.dataset.icon);
-    root.querySelectorAll('[data-icon]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-  }));
+  const box = root.querySelector('.icon-picker');
+  const grid = box.querySelector('.icon-grid');
+  const msg = box.querySelector('.icon-msg');
+  const search = box.querySelector('.icon-search');
+  const base = box.dataset.iconlist.split(',');
+  let current = grid.querySelector('[aria-pressed=true]')?.dataset.icon || null;
+  let cat = null;
+  const draw = (names) => { grid.innerHTML = names.map((n) => iconCell(n, n === current)).join(''); };
+  grid.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-icon]');
+    if (!b) return;
+    current = b.dataset.icon;
+    grid.querySelectorAll('[data-icon]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    if (cat && cat[current] && !SUGGESTED_ICONS.includes(current)) S.rememberIcon(current, cat[current][1]);
+    onPick(current);
+  });
+  let timer = null;
+  search.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const q = search.value;
+      if (!q.trim()) { msg.hidden = true; draw(current && !base.includes(current) ? [current, ...base] : base); return; }
+      msg.hidden = false; msg.textContent = cat ? '' : 'Buscando…';
+      try { cat = cat || await loadCatalog(); } catch { msg.textContent = 'No se pudo cargar el catálogo. Revisa tu conexión.'; return; }
+      if (search.value !== q) return;
+      const names = searchIcons(cat, q);
+      registerIcons(Object.fromEntries(names.filter((n) => !SUGGESTED_ICONS.includes(n)).map((n) => [n, cat[n][1]])));
+      draw(names);
+      msg.textContent = names.length ? '' : 'No encontré íconos con ese nombre. Prueba otra palabra o en inglés.';
+      msg.hidden = !msg.textContent;
+    }, 180);
+  });
 }
 
 function cardDot(card) {

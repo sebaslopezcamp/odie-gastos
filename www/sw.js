@@ -2,7 +2,7 @@
 // Con internet siempre pide los archivos frescos (sin usar la caché de 10 minutos de GitHub Pages);
 // si no hay internet o tarda más de 4 segundos, usa la copia guardada.
 // Sube el número de VERSION cuando agregues o quites archivos de la lista.
-const VERSION = 'odie-gastos-v26';
+const VERSION = 'odie-gastos-v27';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/billing.js', 'js/categories.js', 'js/category-icons.js', 'js/icons.js', 'js/ledger.js', 'js/native.js', 'js/recurring.js', 'js/store.js', 'js/wallet-import.js',
