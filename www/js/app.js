@@ -396,9 +396,39 @@ function badgeFor(item, isCard = false, sm = false) {
 /** Selector de ícono (cuadrícula). */
 const customSwatch = (color) => {
   const custom = !COLORS.includes(color);
-  return `<label class="swatch custom" data-custom aria-pressed="${custom}" style="${custom ? `background:${esc(color)}` : ''}" aria-label="Color personalizado">
-    <input type="color" value="${custom ? esc(color) : '#888888'}" data-colorpick>${custom ? '' : icon('plus')}</label>`;
+  return `<button type="button" class="swatch custom" data-custom aria-pressed="${custom}" style="${custom ? `background:${esc(color)}` : ''}" aria-label="Elegir otro color">${custom ? '' : icon('plus')}</button>`;
 };
+
+const hslHex = (h, sat, l) => {
+  const a = (sat / 100) * Math.min(l / 100, 1 - l / 100);
+  const f = (n) => { const k = (n + h / 30) % 12; const c = l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(255 * c).toString(16).padStart(2, '0'); };
+  return `#${f(0)}${f(8)}${f(4)}`.toUpperCase();
+};
+/** Paleta amplia para el color libre: 8 tonos en 6 niveles de claridad, más una fila de grises. */
+const PALETTE = (() => {
+  const hues = [0, 25, 50, 125, 175, 212, 262, 322];
+  const rows = [80, 68, 56, 46, 36, 26].map((l) => hues.map((h) => hslHex(h, 72, l)));
+  rows.push([95, 80, 65, 50, 38, 28, 18, 8].map((l) => hslHex(0, 0, l)));
+  return rows.flat();
+})();
+
+/** Ventana con la paleta: tocas un color y se aplica al instante. Devuelve el color o null si se cierra. */
+function colorModal(current) {
+  return new Promise((resolve) => {
+    const root = document.getElementById('modal-root');
+    root.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="modal" role="dialog" aria-modal="true">
+          <h3>Elige un color</h3>
+          <div class="color-grid">${PALETTE.map((c) => `<button type="button" class="color-cell" data-c="${c}" style="background:${c}" aria-pressed="${c.toUpperCase() === String(current).toUpperCase()}" aria-label="${c}"></button>`).join('')}</div>
+          <button class="btn ghost" data-r="0">Cancelar</button>
+        </div>
+      </div>`;
+    root.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => { root.innerHTML = ''; resolve(b.dataset.c); }));
+    root.querySelector('[data-r]').addEventListener('click', () => { root.innerHTML = ''; resolve(null); });
+    root.querySelector('.modal-backdrop').addEventListener('click', (e) => { if (e.target.classList.contains('modal-backdrop')) { root.innerHTML = ''; resolve(null); } });
+  });
+}
 /** Conecta los colores de la paleta y el color libre. */
 function bindColors(root, st) {
   const all = () => root.querySelectorAll('[data-color],[data-custom]');
@@ -406,13 +436,14 @@ function bindColors(root, st) {
     st.color = b.dataset.color;
     all().forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   }));
-  const pick = root.querySelector('[data-colorpick]');
-  pick.addEventListener('input', () => {
-    st.color = pick.value;
-    const lab = pick.closest('[data-custom]');
-    lab.style.background = pick.value;
-    lab.querySelector('svg')?.remove();
-    all().forEach((x) => x.setAttribute('aria-pressed', String(x === lab)));
+  const custom = root.querySelector('[data-custom]');
+  custom.addEventListener('click', async () => {
+    const c = await colorModal(st.color);
+    if (!c) return;
+    st.color = c;
+    custom.style.background = c;
+    custom.querySelector('svg')?.remove();
+    all().forEach((x) => x.setAttribute('aria-pressed', String(x === custom)));
   });
 }
 

@@ -593,3 +593,8 @@ button { color: inherit; }
 .list-item > .icon-btn .ic { font-size: 1.1rem; }
 .list-item > .icon-btn + .icon-btn { margin-left: .4rem; }
 .list-item > .cbadge { margin-right: 0; width: 2rem; height: 2rem; }
+
+/* Paleta del color libre */
+.color-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: .45rem; margin-bottom: 1rem; }
+.color-cell { aspect-ratio: 1; border-radius: 12px; border: 2px solid transparent; padding: 0; box-shadow: 0 0 0 1px rgba(255,255,255,.08); }
+.color-cell[aria-pressed=true] { border-color: var(--ink); outline: 2px solid var(--bg); outline-offset: -5px; }
