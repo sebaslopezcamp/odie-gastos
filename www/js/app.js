@@ -404,11 +404,10 @@ const hslHex = (h, sat, l) => {
   const f = (n) => { const k = (n + h / 30) % 12; const c = l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(255 * c).toString(16).padStart(2, '0'); };
   return `#${f(0)}${f(8)}${f(4)}`.toUpperCase();
 };
-/** Paleta amplia para el color libre: 8 tonos en 6 niveles de claridad, más una fila de grises. */
+/** Espectro como el de iOS: 12 columnas (la primera de grises, las otras 11 de tonos) por 10 niveles de claridad, de claro a oscuro. */
 const PALETTE = (() => {
-  const hues = [0, 25, 50, 125, 175, 212, 262, 322];
-  const rows = [80, 68, 56, 46, 36, 26].map((l) => hues.map((h) => hslHex(h, 72, l)));
-  rows.push([95, 80, 65, 50, 38, 28, 18, 8].map((l) => hslHex(0, 0, l)));
+  const light = [92, 82, 72, 62, 52, 44, 36, 28, 20, 12];
+  const rows = light.map((l, i) => [hslHex(0, 0, 100 - (i * 100) / 9 * 0.96 - 2), ...Array.from({ length: 11 }, (_, k) => hslHex(Math.round((k * 330) / 10), 88, l))]);
   return rows.flat();
 })();
 
@@ -420,7 +419,7 @@ function colorModal(current) {
       <div class="modal-backdrop">
         <div class="modal" role="dialog" aria-modal="true">
           <h3>Elige un color</h3>
-          <div class="color-grid">${PALETTE.map((c) => `<button type="button" class="color-cell" data-c="${c}" style="background:${c}" aria-pressed="${c.toUpperCase() === String(current).toUpperCase()}" aria-label="${c}"></button>`).join('')}</div>
+          <div class="color-grid" role="group" aria-label="Espectro de colores">${PALETTE.map((c) => `<button type="button" class="color-cell" data-c="${c}" style="background:${c}" aria-pressed="${c.toUpperCase() === String(current).toUpperCase()}" aria-label="${c}"></button>`).join('')}</div>
           <button class="btn ghost" data-r="0">Cancelar</button>
         </div>
       </div>`;
