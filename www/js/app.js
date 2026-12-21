@@ -3,6 +3,7 @@ import * as B from './billing.js';
 import * as L from './ledger.js';
 import * as W from './wallet-import.js';
 import * as R from './recurring.js';
+import { PICKER_ICONS, itemIcon } from './icons.js';
 import * as N from './native.js';
 import { icon } from './icons.js';
 import { nameError } from './categories.js';
@@ -203,8 +204,27 @@ function topbar(title, { backBtn = true, right = '' } = {}) {
   </header>`;
 }
 
+const DEF_ICON = { cash: 'cash-stack', debit: 'bank', vouchers: 'basket', yield: 'piggy-bank' };
+const acctIcon = (a) => itemIcon(a.icon, DEF_ICON[a.type] || 'wallet2');
+const cardIcon = (c) => itemIcon(c.icon, 'credit-card');
+/** Cuadrito de color con el ícono de la cuenta o tarjeta. */
+function badgeFor(item, isCard = false, sm = false) {
+  return `<span class="ibadge ${sm ? 'sm' : ''}" style="background:${esc(item.color)}">${icon(isCard ? cardIcon(item) : acctIcon(item))}</span>`;
+}
+/** Selector de ícono (cuadrícula). */
+function iconPickerHtml(selected) {
+  return `<div class="field"><span class="label">Ícono</span><div class="icon-grid" id="icon-grid">${PICKER_ICONS.map((n) =>
+    `<button type="button" class="icon-pick" data-icon="${n}" aria-pressed="${n === selected}" aria-label="${n}">${icon('bi:' + n)}</button>`).join('')}</div></div>`;
+}
+function bindIconPicker(root, onPick) {
+  root.querySelectorAll('[data-icon]').forEach((b) => b.addEventListener('click', () => {
+    onPick(b.dataset.icon);
+    root.querySelectorAll('[data-icon]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+}
+
 function cardDot(card) {
-  return `<span class="card-chip"><span class="dot" style="background:${esc(card.color)}"></span>${esc(card.name)}</span>`;
+  return `<span class="card-chip">${badgeFor(card, true, true)}${esc(card.name)}</span>`;
 }
 
 function statusBadge(st) {
@@ -302,7 +322,7 @@ function accountRows(d) {
   return d.accounts.filter((a) => !a.archived).map((a) => {
     const bal = L.accountBalance(a, d);
     return `<a class="list-item" href="#/cuenta/${a.id}">
-      <span class="dot" style="background:${esc(a.color)}"></span>
+      ${badgeFor(a, false, true)}
       <div class="grow"><b>${esc(a.name)}</b><div class="small muted">${L.ACCOUNT_TYPES[a.type] || ''}</div></div>
       <div class="amount ${bal < 0 ? 'neg-text' : ''}">${B.fmtMoney(bal)}</div>
     </a>`;
@@ -598,7 +618,7 @@ function viewAccounts() {
     const bal = L.accountBalance(a, d);
     const extra = a.type === 'yield' ? ` · rendimientos ${B.fmtMoney(L.yieldTotal(a, d))}` : '';
     return `<a class="panel" href="#/cuenta/${a.id}"><div class="row">
-      <span class="color-bar" style="background:${esc(a.color)}"></span>
+      ${badgeFor(a)}
       <div class="grow">
         <div class="row between"><b style="font-size:1.15rem">${esc(a.name)}</b><b class="${bal < 0 ? 'neg-text' : ''}">${B.fmtMoney(bal)}</b></div>
         <div class="small muted">${L.ACCOUNT_TYPES[a.type] || ''}${extra}</div>
@@ -606,7 +626,7 @@ function viewAccounts() {
   }).join('');
 
   const archivedAccs = d.accounts.filter((a) => a.archived).map((a) =>
-    `<a class="list-item" href="#/cuenta/${a.id}"><span class="dot" style="background:${esc(a.color)}"></span>
+    `<a class="list-item" href="#/cuenta/${a.id}">${badgeFor(a, false, true)}
       <div class="grow"><b>${esc(a.name)}</b><div class="small muted">${L.ACCOUNT_TYPES[a.type] || ''}</div></div>
       <span class="chev">${icon('chevR')}</span></a>`).join('');
 
@@ -620,7 +640,7 @@ function viewAccounts() {
     }
     return `<a class="panel" href="#/tarjeta/${card.id}">
       <div class="row">
-        <span class="color-bar" style="background:${esc(card.color)}"></span>
+        ${badgeFor(card, true)}
         <div class="grow">
           <div class="row between"><b style="font-size:1.15rem">${esc(card.name)}</b>${card.last4 ? `<span class="muted">•••• ${esc(card.last4)}</span>` : ''}</div>
           <div class="small muted">Tarjeta de crédito</div>
@@ -654,6 +674,7 @@ function viewAccountForm(id) {
     type: existing?.type || 'debit',
     color: existing?.color || COLORS[(S.state.accounts.length + S.state.cards.length) % COLORS.length],
     archived: !!existing?.archived,
+    icon: existing?.icon || '',
   };
   const typeChips = Object.entries(L.ACCOUNT_TYPES).map(([k, v]) =>
     `<button type="button" class="choice" data-type="${k}" aria-pressed="${k === st.type}">${v}</button>`).join('');
@@ -666,6 +687,7 @@ function viewAccountForm(id) {
         </label>
         <div class="field"><span class="label">Tipo de cuenta</span><div class="choices">${typeChips}</div>
           <div class="hint" id="type-hint"></div></div>
+        ${iconPickerHtml(st.icon || DEF_ICON[st.type])}
         <div class="field"><span class="label">Color</span>
           <div class="swatches">${COLORS.map((c) => `<button type="button" class="swatch" data-color="${c}" style="background:${c}" aria-pressed="${c === st.color}" aria-label="Color"></button>`).join('')}</div>
         </div>
@@ -692,8 +714,10 @@ function viewAccountForm(id) {
       };
       const showHint = () => { root.querySelector('#type-hint').textContent = hints[st.type] || ''; };
       showHint();
+      bindIconPicker(root, (n) => { st.icon = n; });
       root.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => {
         st.type = b.dataset.type;
+        if (!st.icon) root.querySelectorAll('[data-icon]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.icon === DEF_ICON[st.type])));
         root.querySelectorAll('[data-type]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
         showHint();
       }));
@@ -714,7 +738,7 @@ function viewAccountForm(id) {
         if (!name) { root.querySelector('#f-name').classList.add('error'); ok = false; }
         if (Number.isNaN(opening)) { root.querySelector('#f-open').classList.add('error'); ok = false; }
         if (!ok) return;
-        await S.saveAccount({ ...(existing ? { id: existing.id } : {}), name, type: st.type, color: st.color, opening, archived: st.archived });
+        await S.saveAccount({ ...(existing ? { id: existing.id } : {}), name, type: st.type, color: st.color, opening, archived: st.archived, icon: st.icon || undefined });
         toast('Cuenta guardada', true);
         back();
       });
@@ -744,7 +768,7 @@ function viewAccount(id) {
   return {
     html: `${topbar(acc.name, { right: `<a class="icon-btn" href="#/cuenta/${id}/editar" aria-label="Editar cuenta">${icon('pencil')}</a>` })}
       <div class="panel">
-        <div class="row"><span class="dot" style="background:${esc(acc.color)}"></span><span class="muted">${L.ACCOUNT_TYPES[acc.type] || ''}</span>${acc.archived ? '<span class="badge">Archivada</span>' : ''}</div>
+        <div class="row">${badgeFor(acc, false, true)}<span class="muted">${L.ACCOUNT_TYPES[acc.type] || ''}</span>${acc.archived ? '<span class="badge">Archivada</span>' : ''}</div>
         <div class="balance-total ${bal < 0 ? 'neg-text' : ''}">${B.fmtMoney(bal)}</div>
         ${gained !== null ? `<p class="small muted" style="margin:0">Rendimientos ganados: <b>${B.fmtMoney(gained)}</b></p>` : ''}
       </div>
@@ -840,8 +864,8 @@ function viewMovForm({ id, q }) {
     mount(root) {
       const box = root.querySelector('#mf');
       const accChips = (attr, selected, withCards) => `<div class="choices">${d.accounts.filter((a) => !a.archived || a.id === selected).map((a) =>
-        `<button type="button" class="choice" data-${attr}="${a.id}" aria-pressed="${a.id === selected}"><span class="dot" style="background:${esc(a.color)}"></span>${esc(a.name)}</button>`).join('')}
-        ${withCards ? d.cards.map((c) => `<button type="button" class="choice" data-card="${c.id}" aria-pressed="false"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)} <span class="small muted">(crédito)</span></button>`).join('') : ''}</div>`;
+        `<button type="button" class="choice" data-${attr}="${a.id}" aria-pressed="${a.id === selected}">${badgeFor(a, false, true)}${esc(a.name)}</button>`).join('')}
+        ${withCards ? d.cards.map((c) => `<button type="button" class="choice" data-card="${c.id}" aria-pressed="false">${badgeFor(c, true, true)}${esc(c.name)} <span class="small muted">(crédito)</span></button>`).join('') : ''}</div>`;
 
       const sync = () => {
         const f = box.querySelector('#f');
@@ -1104,7 +1128,7 @@ function viewPay(cardId, cutoff) {
           <div class="err">Escribe una cantidad válida, por ejemplo 1500 o 1500.50</div>
         </label>
         ${data().accounts.length ? `<div class="field"><span class="label">¿De qué cuenta salió el dinero? <span class="muted small">(opcional)</span></span>
-          <div class="choices"><button type="button" class="choice" data-from="" aria-pressed="true">No descontarlo de una cuenta</button>${data().accounts.map((a) => `<button type="button" class="choice" data-from="${a.id}" aria-pressed="false"><span class="dot" style="background:${esc(a.color)}"></span>${esc(a.name)}</button>`).join('')}</div></div>` : ''}
+          <div class="choices"><button type="button" class="choice" data-from="" aria-pressed="true">No descontarlo de una cuenta</button>${data().accounts.map((a) => `<button type="button" class="choice" data-from="${a.id}" aria-pressed="false">${badgeFor(a, false, true)}${esc(a.name)}</button>`).join('')}</div></div>` : ''}
         <div class="field" id="f-date"><span class="label">¿Cuándo pagaste?</span>
           ${dateFieldHtml(today())}
           <div class="err">Elige una fecha</div>
@@ -1165,7 +1189,7 @@ function viewExpenseForm({ expenseId, msiId, cardId }) {
   const catList = existing?.category && !d.categories.includes(existing.category) ? [...d.categories, existing.category] : d.categories;
   const catChip = (c, on) => `<button type="button" class="choice" data-cat="${esc(c)}" aria-pressed="${on}">${esc(c)}</button>`;
   const cardsHtml = d.cards.map((c) => `<button type="button" class="choice" data-card="${c.id}" aria-pressed="${c.id === st.cardId}">
-      <span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('');
+      ${badgeFor(c, true, true)}${esc(c.name)}</button>`).join('');
 
   return {
     html: `${topbar(title)}
@@ -1326,6 +1350,7 @@ function viewCardForm(id) {
   if (id && !existing) return notFound();
   const st = {
     color: existing?.color || COLORS[S.state.cards.length % COLORS.length],
+    icon: existing?.icon || '',
   };
   const dayField = (name, label, val, hint = '') => `<div class="field"><span class="label">${label}</span>
       <input type="hidden" name="${name}" value="${val}">
@@ -1346,6 +1371,7 @@ function viewCardForm(id) {
           <div class="hint">Solo para reconocerla. Nunca escribas el número completo.</div>
         </label>
 
+        ${iconPickerHtml(st.icon || 'credit-card')}
         <div class="field"><span class="label">Color</span>
           <div class="swatches">${COLORS.map((c) => `<button type="button" class="swatch" data-color="${c}" style="background:${c}" aria-pressed="${c === st.color}" aria-label="Color"></button>`).join('')}</div>
         </div>
@@ -1369,6 +1395,7 @@ function viewCardForm(id) {
         preview.innerHTML = `Por ejemplo: lo que compres del ${B.fmtDate(B.periodStart(card, cutoff))} al ${B.fmtDate(cutoff)} se paga antes del <b>${B.fmtDate(B.dueDateFor(card, cutoff))}</b>.`;
       };
       root.querySelectorAll('[data-bank]').forEach((b) => b.addEventListener('click', () => { f.name.value = b.dataset.bank; root.querySelector('#f-name').classList.remove('error'); }));
+      bindIconPicker(root, (n) => { st.icon = n; });
       root.querySelectorAll('[data-color]').forEach((b) => b.addEventListener('click', () => {
         st.color = b.dataset.color;
         root.querySelectorAll('[data-color]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
@@ -1389,7 +1416,7 @@ function viewCardForm(id) {
         if (!name) { root.querySelector('#f-name').classList.add('error'); f.name.focus(); return; }
         await S.saveCard({
           ...(existing ? { id: existing.id } : { since: today() }),
-          name, last4: f.last4.value, color: st.color,
+          name, last4: f.last4.value, color: st.color, icon: st.icon || undefined,
           cutoffDay: +f.cutoffDay.value, dueDay: +f.dueDay.value,
         });
         toast('Tarjeta guardada', true);
@@ -1710,8 +1737,8 @@ function viewFixedForm(id) {
         const v = keep || { name: ex?.name || '', amount: ex ? (ex.amount / 100).toFixed(2).replace(/\.00$/, '') : '', start: ex?.start || today(), day: ex?.day || '', day2: ex?.day2 || '' };
         const income = st.type === 'income';
         const cats = st.category && !d.categories.includes(st.category) ? [...d.categories, st.category] : d.categories;
-        const chips = d.accounts.filter((a) => !a.archived || a.id === st.accountId).map((a) => `<button type="button" class="choice" data-acc="${a.id}" aria-pressed="${a.id === st.accountId && !st.cardId}"><span class="dot" style="background:${esc(a.color)}"></span>${esc(a.name)}</button>`).join('')
-          + (income ? '' : d.cards.map((c) => `<button type="button" class="choice" data-card="${c.id}" aria-pressed="${c.id === st.cardId}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)} <span class="small muted">(crédito)</span></button>`).join(''));
+        const chips = d.accounts.filter((a) => !a.archived || a.id === st.accountId).map((a) => `<button type="button" class="choice" data-acc="${a.id}" aria-pressed="${a.id === st.accountId && !st.cardId}">${badgeFor(a, false, true)}${esc(a.name)}</button>`).join('')
+          + (income ? '' : d.cards.map((c) => `<button type="button" class="choice" data-card="${c.id}" aria-pressed="${c.id === st.cardId}">${badgeFor(c, true, true)}${esc(c.name)} <span class="small muted">(crédito)</span></button>`).join(''));
         box.innerHTML = `<form id="f" novalidate>
           <div class="field"><div class="choices"><button type="button" class="choice" data-t="expense" aria-pressed="${!income}">Gasto</button><button type="button" class="choice" data-t="income" aria-pressed="${income}">Ingreso</button></div></div>
           <label class="field" id="f-name"><span class="label">Nombre</span><input type="text" name="name" maxlength="30" value="${esc(v.name)}" placeholder="${income ? 'Ej. Nómina' : 'Ej. Renta, Netflix'}" autocomplete="off"><div class="err">Escribe un nombre</div></label>
