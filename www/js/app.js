@@ -2075,7 +2075,7 @@ function tabbarHtml(tab) {
   return `<div class="tabs">
     ${item('inicio', '#/', 'house', 'Inicio')}
     ${item('mov', '#/movimientos', 'list', 'Movimientos')}
-    <a class="plus" href="#/mov-nuevo" aria-label="Nuevo movimiento"><span class="circle">${icon('plus')}</span><span class="t">Nuevo</span></a>
+    <a class="plus" href="#/mov-nuevo" aria-label="Nuevo movimiento"><span class="circle">${icon('plus')}</span></a>
     ${item('cuentas', '#/cuentas', 'wallet', 'Cuentas')}
     ${item('mas', '#/ajustes', 'gear', 'Ajustes')}
   </div>`;

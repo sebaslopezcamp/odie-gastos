@@ -485,7 +485,7 @@ textarea { width: 100%; font: inherit; resize: vertical; }
 #tabbar a.plus { color: var(--primary-ink); padding-top: 0; }
 #tabbar a.plus .circle {
   width: 3.2rem; height: 3.2rem; border-radius: 50%; background: var(--primary);
-  display: grid; place-items: center; margin-top: -1.3rem; box-shadow: 0 4px 14px rgba(0, 0, 0, .5);
+  display: grid; place-items: center; margin-top: -1.1rem; margin-bottom: .45rem; box-shadow: 0 4px 14px rgba(0, 0, 0, .5);
 }
 #tabbar a.plus .ic { font-size: 1.6rem; }
 #tabbar a.plus span.t { color: var(--ink-2); }
