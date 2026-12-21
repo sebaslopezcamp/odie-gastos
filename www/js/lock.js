@@ -181,13 +181,20 @@ export function disable() { cfg = { delay: cfg.delay }; write(cfg); }
 let hiddenAt = 0;
 export function init() {
   if (isEnabled()) showLock();
+  // Tapa el contenido lo antes posible al salir de la app (iOS toma la foto del selector de apps en ese momento)
+  const cover = () => { if (isEnabled()) document.body.classList.add('privacy'); };
+  const uncover = () => document.body.classList.remove('privacy');
+  window.addEventListener('blur', cover);
+  window.addEventListener('pagehide', cover);
+  window.addEventListener('focus', uncover);
+  window.addEventListener('pageshow', uncover);
   document.addEventListener('visibilitychange', () => {
     if (!isEnabled()) return;
     if (document.visibilityState === 'hidden') {
       hiddenAt = Date.now();
-      document.body.classList.add('privacy');
+      cover();
     } else {
-      document.body.classList.remove('privacy');
+      uncover();
       if (!locked && hiddenAt && Date.now() - hiddenAt >= getDelay() * 1000) showLock();
     }
   });
