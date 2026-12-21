@@ -631,3 +631,26 @@ button { color: inherit; }
 .switch::after { content: ''; position: absolute; top: .2rem; left: .2rem; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
 .switch[aria-checked=true] { background: var(--primary); }
 .switch[aria-checked=true]::after { transform: translateX(1.3rem); }
+
+/* Bloqueo con PIN / Face ID */
+#lock { position: fixed; inset: 0; z-index: 3000; background: var(--bg); display: grid; place-items: center; overflow-y: auto;
+  padding: calc(var(--safe-top) + 1rem) 1.2rem calc(var(--safe-bottom) + 1rem); }
+.lock-box { width: 100%; max-width: 320px; text-align: center; }
+.lock-ic { width: 3.4rem; height: 3.4rem; margin: 0 auto .8rem; border-radius: 14px; background: var(--primary-soft); color: var(--primary-text); display: grid; place-items: center; }
+.lock-ic svg { width: 1.7rem; height: 1.7rem; }
+.lock-box h2 { margin: 0 0 .2rem; }
+.lock-hint { margin: 0 0 1.2rem; }
+.lock-dots { display: flex; justify-content: center; gap: .8rem; margin-bottom: .6rem; }
+.lock-dots i { width: .9rem; height: .9rem; border-radius: 50%; border: 2px solid var(--ink-2); }
+.lock-dots i.on { background: var(--primary); border-color: var(--primary); }
+.lock-dots.shake { animation: lock-shake .35s; }
+@keyframes lock-shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+.lock-err { min-height: 1.3rem; color: var(--danger); font-size: .9rem; margin-bottom: .6rem; }
+.lock-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .7rem; margin-bottom: 1rem; }
+.lock-pad button { height: 3.8rem; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font-size: 1.5rem; font-weight: 600; }
+.lock-pad button:active { background: var(--primary-soft); }
+.lock-pad button.alt { background: transparent; border-color: transparent; font-size: 1rem; color: var(--primary-text); }
+body.is-locked #app, body.is-locked #tabbar, body.is-locked #modal-root,
+body.privacy #app, body.privacy #tabbar, body.privacy #modal-root { visibility: hidden; }
+.lock-pad button { width: 4.2rem; height: 4.2rem; padding: 0; justify-self: center; display: grid; place-items: center; }
+.lock-box h2 { color: var(--ink); font-size: 1.3rem; }

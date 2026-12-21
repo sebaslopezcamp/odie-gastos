@@ -9,6 +9,7 @@ import * as N from './native.js';
 import { icon } from './icons.js';
 import { nameError } from './categories.js';
 import { categoryIconName } from './category-icons.js';
+import * as K from './lock.js';
 
 const APP_VERSION = '0.1.0';
 const COLORS = ['#0B4EA2', '#C8102E', '#1E7B4B', '#5B2A86', '#E06A00', '#59636E', '#A8862A', '#00807F', '#D6336C', '#5D6D7E'];
@@ -2164,6 +2165,9 @@ function viewSettings() {
       <h2>Importar</h2>
       <a class="panel" href="#/importar"><div class="row between"><span>Importar historial de Wallet</span><span class="chev">${icon('chevR')}</span></div></a>
 
+      <h2>Seguridad</h2>
+      <div class="panel stack" id="sec"></div>
+
       <h2>Respaldo</h2>
       <div class="panel stack">
         <p>Guarda una copia de todos tus datos. Si cambias de celular, la recuperas aquí.</p>
@@ -2176,6 +2180,37 @@ function viewSettings() {
 
       <p class="center small muted" style="margin-top:2rem">Odie Gastos · versión ${APP_VERSION}</p>`,
     mount(root) {
+      const drawSec = async () => {
+        const box = root.querySelector('#sec');
+        if (!box) return;
+        const on = K.isEnabled();
+        const faceOk = on && await K.faceIdAvailable();
+        box.innerHTML = `<div class="switch-row"><span>Bloquear la app con PIN</span><button type="button" class="switch" id="lk-on" role="switch" aria-checked="${on}" aria-label="Bloquear la app"></button></div>
+          ${on ? `${faceOk ? `<div class="switch-row"><span>Entrar con Face ID</span><button type="button" class="switch" id="lk-face" role="switch" aria-checked="${K.hasFaceId()}" aria-label="Face ID"></button></div>` : ''}
+          <div><span class="small muted">Bloquear al salir de la app</span>
+            <div class="choices" style="margin-top:.4rem">${K.DELAYS.map(([sec, t]) => `<button type="button" class="choice" data-delay="${sec}" aria-pressed="${K.getDelay() === sec}">${t}</button>`).join('')}</div></div>
+          <button type="button" class="btn secondary" id="lk-pin">Cambiar PIN</button>
+          <p class="small muted">Si olvidas el PIN y no puedes usar Face ID, tendrías que borrar la app y se perderían tus datos. Guarda respaldos seguido.</p>` : '<p class="small muted">Pide un PIN de 6 dígitos (y Face ID, si quieres) cada vez que abres la app.</p>'}`;
+        box.querySelector('#lk-on').addEventListener('click', async () => {
+          if (on) {
+            if (await confirmModal({ title: '¿Quitar el bloqueo?', text: 'La app volverá a abrir sin pedir PIN ni Face ID.', ok: 'Sí, quitar' })) { K.disable(); toast('Bloqueo desactivado', true); }
+          } else if (await K.enable()) {
+            toast('Bloqueo activado', true);
+            if (await K.faceIdAvailable() && await confirmModal({ title: '¿Activar Face ID?', text: 'Podrás entrar con Face ID. El PIN siempre queda como respaldo.', ok: 'Activar Face ID', cancel: 'Ahora no' })) {
+              try { await K.registerFaceId(); toast('Face ID activado', true); } catch { toast('No se pudo activar Face ID. Quedó solo el PIN.'); }
+            }
+          }
+          drawSec();
+        });
+        box.querySelector('#lk-face')?.addEventListener('click', async () => {
+          if (K.hasFaceId()) { K.removeFaceId(); toast('Face ID desactivado', true); }
+          else { try { await K.registerFaceId(); toast('Face ID activado', true); } catch { toast('No se pudo activar Face ID'); } }
+          drawSec();
+        });
+        box.querySelectorAll('[data-delay]').forEach((b) => b.addEventListener('click', () => { K.setDelay(Number(b.dataset.delay)); drawSec(); }));
+        box.querySelector('#lk-pin')?.addEventListener('click', async () => { if (await K.changePin()) toast('PIN cambiado', true); });
+      };
+      drawSec();
       root.querySelector('#backup').addEventListener('click', async () => {
         const json = JSON.stringify({ app: 'odie-gastos', exportedAt: new Date().toISOString(), ...S.state }, null, 2);
         try {
@@ -2296,6 +2331,7 @@ window.addEventListener('hashchange', () => {
 
 (async function start() {
   document.documentElement.style.fontSize = '17px'; // letra pequeña fija (antes era ajustable)
+  K.init();
   await S.load();
   if (!location.hash) location.replace('#/');
   trackNav();
