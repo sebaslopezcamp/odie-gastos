@@ -619,3 +619,15 @@ button { color: inherit; }
 
 /* Botones de editar y borrar: rectángulos redondeados, como el ícono de la categoría */
 .list-item > .icon-btn { border-radius: 10px; }
+
+/* Color libre: solo un círculo con un más */
+.swatch.custom { background: var(--surface-2); border: 2px solid var(--line); box-shadow: none; }
+.swatch.custom svg { color: var(--ink-2); filter: none; }
+
+/* Interruptor (toggle) */
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.switch-row .label { margin: 0; }
+.switch { width: 3.2rem; height: 1.9rem; border-radius: 1rem; border: 0; padding: 0; background: var(--line); position: relative; flex: none; transition: background .2s; }
+.switch::after { content: ''; position: absolute; top: .2rem; left: .2rem; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.switch[aria-checked=true] { background: var(--primary); }
+.switch[aria-checked=true]::after { transform: translateX(1.3rem); }
