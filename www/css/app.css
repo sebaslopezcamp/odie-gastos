@@ -616,3 +616,10 @@ button { color: inherit; }
 .topbar { top: var(--safe-top); }
 .topbar::before { content: ''; position: absolute; left: -1rem; right: -1rem; bottom: 100%; height: calc(var(--safe-top) + 1rem); background: var(--bg); }
 .mov-row { padding-left: .6rem; padding-right: .9rem; }
+
+/* Texto un poco más chico en las tarjetas de movimientos */
+.mov-row b { font-size: .95rem; }
+.mov-row .small { font-size: .8rem; }
+.mov-row .amount { font-size: .95rem; }
+.cbadge.mov { width: 2.4rem; height: 2.4rem; }
+.cbadge.mov svg { width: 1.25rem; height: 1.25rem; }
