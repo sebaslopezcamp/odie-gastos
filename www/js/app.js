@@ -8,6 +8,7 @@ import { nowTime as nowTimeStr } from './ledger.js';
 import * as N from './native.js';
 import { icon } from './icons.js';
 import { nameError } from './categories.js';
+import { CATEGORY_PICKER, categoryIconName } from './category-icons.js';
 
 const APP_VERSION = '0.1.0';
 const COLORS = ['#0B4EA2', '#C8102E', '#1E7B4B', '#5B2A86', '#E06A00', '#59636E', '#A8862A', '#00807F', '#D6336C', '#5D6D7E'];
@@ -142,8 +143,74 @@ function bindWhenField(scope) {
 }
 
 
+// ---------- Categorías con ícono ----------
+
+const catBadge = (name) => `<span class="cbadge">${icon('bi:' + categoryIconName(S.state, name))}</span>`;
+
+/** Campo de categoría: desplegable con el ícono de cada una. El valor se guarda en un input oculto name="category". */
+function catFieldHtml(cats, selected) {
+  return `<input type="hidden" name="category" value="${esc(selected || '')}"><div class="choices cat-choices">${cats.map((c) =>
+    `<button type="button" class="choice" data-catpick="${esc(c)}" aria-pressed="${c === selected}">${catBadge(c)}${esc(c)}</button>`).join('')}</div>`;
+}
+function bindCatField(scope) {
+  const hidden = scope.querySelector('input[name=category]');
+  const list = scope.querySelector('.cat-choices');
+  if (!hidden || !list) return;
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-catpick]');
+    if (!b) return;
+    hidden.value = b.dataset.catpick;
+    list.querySelectorAll('[data-catpick]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    hidden.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  dropdownize(list, 'Elige una categoría');
+}
+
+/** Ventana para crear o editar una categoría: nombre e ícono. Devuelve { name, icon } o null si se cancela. */
+function categoryModal({ title, name = '', iconName = 'tag', ok = 'Guardar', validate = () => '' }) {
+  return new Promise((resolve) => {
+    const root = document.getElementById('modal-root');
+    let chosen = iconName;
+    root.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="modal tall" role="dialog" aria-modal="true">
+          <h3>${esc(title)}</h3>
+          <label class="field" style="margin-bottom:1rem">
+            <input type="text" id="cm-input" maxlength="24" value="${esc(name)}" placeholder="Nombre" autocomplete="off">
+            <div class="err" id="cm-err"></div>
+          </label>
+          <div class="field"><span class="label">Ícono</span><div class="icon-grid" id="cm-icons">${CATEGORY_PICKER.map((n) =>
+            `<button type="button" class="icon-pick" data-ci="${n}" aria-pressed="${n === chosen}" aria-label="${n}">${icon('bi:' + n)}</button>`).join('')}</div></div>
+          <button class="btn" data-r="1">${esc(ok)}</button>
+          <button class="btn ghost" data-r="0">Cancelar</button>
+        </div>
+      </div>`;
+    const input = root.querySelector('#cm-input');
+    const field = input.closest('.field');
+    root.querySelectorAll('[data-ci]').forEach((b) => b.addEventListener('click', () => {
+      chosen = b.dataset.ci;
+      root.querySelectorAll('[data-ci]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    }));
+    const submit = () => {
+      const err = validate(input.value);
+      if (err) { root.querySelector('#cm-err').textContent = err; field.classList.add('error'); input.focus(); return; }
+      root.innerHTML = '';
+      resolve({ name: input.value, icon: chosen });
+    };
+    root.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.r === '1') submit(); else { root.innerHTML = ''; resolve(null); }
+    }));
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    input.addEventListener('input', () => field.classList.remove('error'));
+    root.querySelector('.modal-backdrop').addEventListener('click', (e) => {
+      if (e.target.classList.contains('modal-backdrop')) { root.innerHTML = ''; resolve(null); }
+    });
+    setTimeout(() => { input.focus(); input.select(); root.querySelector('[data-ci][aria-pressed=true]')?.scrollIntoView({ block: 'center' }); }, 100);
+  });
+}
+
 /** Convierte un grupo de pills (.choices) en un desplegable que muestra la opción elegida con su icono. */
-function dropdownize(choices, placeholder, { multi = false } = {}) {
+function dropdownize(choices, placeholder, { multi = false, names = false } = {}) {
   if (!choices || choices.dataset.dd) return;
   choices.dataset.dd = '1';
   const wrap = document.createElement('div');
@@ -157,9 +224,9 @@ function dropdownize(choices, placeholder, { multi = false } = {}) {
   wrap.append(trigger, choices);
   if (multi) choices.classList.add('multi');
   const refresh = () => {
-    if (multi) {
-      const names = [...choices.querySelectorAll('.choice[aria-pressed=true]:not(.add)')].map((b) => b.textContent.trim());
-      trigger.innerHTML = `<span class="dd-value ${names.length ? '' : 'ph'}">${esc(names.length ? names.join(', ') : placeholder)}</span>${icon('chevron-down')}`;
+    if (multi || names) {
+      const picked = [...choices.querySelectorAll('.choice[aria-pressed=true]:not(.add):not(.none)')].map((b) => b.textContent.trim());
+      trigger.innerHTML = `<span class="dd-value ${picked.length ? '' : 'ph'}">${esc(picked.length ? picked.join(', ') : placeholder)}</span>${icon('chevron-down')}`;
       return;
     }
     const sel = choices.querySelector('.choice[aria-pressed=true]');
@@ -1052,14 +1119,12 @@ function viewMovForm({ id, q }) {
           ${t === 'transfer' ? `<div class="field" id="f-to"><span class="label">¿A qué cuenta entra?</span>${accChips('to', st.toAccountId, false)}
             <div class="hint">Para pagar una tarjeta de crédito, usa el botón “Pagar” en la pantalla de esa tarjeta.</div><div class="err">Elige una cuenta distinta a la de origen</div></div>` : ''}
 
-          ${spends ? `<label class="field" id="f-cat"><span class="label">Categoría</span>
-            <select name="category"><option value="">Elige una categoría</option>${cats.map((c) => `<option value="${esc(c)}" ${c === st.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-            <div class="err">Elige una categoría</div></label>` : ''}
+          ${spends ? `<div class="field" id="f-cat"><span class="label">Categoría</span>${catFieldHtml(cats, st.category)}<div class="err">Elige una categoría</div></div>` : ''}
 
           ${dateBlock}
 
           ${spends ? `<div class="field" id="f-labels"><span class="label">Etiquetas <span class="muted small">(opcional)</span></span>
-            <div class="choices">${sortedLabels(d.labels).map((l) => `<button type="button" class="choice" data-label="${esc(l)}" aria-pressed="${st.labels.includes(l)}">${esc(l)}</button>`).join('')}<button type="button" class="choice add" id="label-new">${icon('plus')} Nueva</button></div></div>
+            <div class="choices"><button type="button" class="choice none" data-label="" aria-pressed="${!st.labels.length}">Sin etiqueta</button>${sortedLabels(d.labels).map((l) => `<button type="button" class="choice" data-label="${esc(l)}" aria-pressed="${st.labels.includes(l)}">${esc(l)}</button>`).join('')}<button type="button" class="choice add" id="label-new">${icon('plus')} Nueva</button></div></div>
 
           <label class="field"><span class="label">${t === 'income' ? '¿De quién? ' : '¿Dónde? '}<span class="muted small">(opcional)</span></span>
             <input type="text" name="payee" value="${esc(st.payee)}" placeholder="${t === 'income' ? 'Ej. Empresa, cliente' : 'Ej. Costco, gasolinera'}" autocomplete="off"></label>` : ''}
@@ -1091,9 +1156,8 @@ function viewMovForm({ id, q }) {
           location.replace(`#/gasto-nuevo?card=${b.dataset.card}`);
         }));
         box.querySelectorAll('[data-label]').forEach((b) => b.addEventListener('click', () => {
-          const l = b.dataset.label;
-          st.labels = st.labels.includes(l) ? st.labels.filter((x) => x !== l) : [...st.labels, l];
-          b.setAttribute('aria-pressed', String(st.labels.includes(l)));
+          st.labels = b.dataset.label ? [b.dataset.label] : [];
+          box.querySelectorAll('[data-label]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.label ? st.labels.includes(x.dataset.label) : !st.labels.length)));
         }));
         box.querySelector('#label-new')?.addEventListener('click', async () => {
           sync();
@@ -1106,7 +1170,8 @@ function viewMovForm({ id, q }) {
         });
         f.category?.addEventListener('change', () => box.querySelector('#f-cat').classList.remove('error'));
         bindWhenField(box);
-        dropdowns(box, [['#f-acc .choices', 'Elige una cuenta'], ['#f-to .choices', 'Elige una cuenta'], ['#f-labels .choices', 'Sin etiquetas', { multi: true }]]);
+        bindCatField(box);
+        dropdowns(box, [['#f-acc .choices', 'Elige una cuenta'], ['#f-to .choices', 'Elige una cuenta'], ['#f-labels .choices', 'Sin etiqueta', { names: true }]]);
         formatAllMoney(box);
         f.amount.addEventListener('input', () => box.querySelector('#f-amount').classList.remove('error'));
         if (!editing && !st.amount) setTimeout(() => f.amount.focus(), 150);
@@ -1339,7 +1404,7 @@ function viewExpenseForm({ expenseId, msiId, cardId }) {
   const title = editing ? (st.isMsi ? 'Compra a meses' : 'Editar gasto') : 'Anotar gasto';
 
   const catList = existing?.category && !d.categories.includes(existing.category) ? [...d.categories, existing.category] : d.categories;
-  const catChip = (c, on) => `<button type="button" class="choice" data-cat="${esc(c)}" aria-pressed="${on}">${esc(c)}</button>`;
+  const catChip = (c, on) => `<button type="button" class="choice" data-cat="${esc(c)}" aria-pressed="${on}">${catBadge(c)}${esc(c)}</button>`;
   const cardsHtml = d.cards.map((c) => `<button type="button" class="choice" data-card="${c.id}" aria-pressed="${c.id === st.cardId}">
       ${badgeFor(c, true, true)}${esc(c.name)}</button>`).join('');
 
@@ -1441,9 +1506,9 @@ function viewExpenseForm({ expenseId, msiId, cardId }) {
       });
       root.querySelectorAll('[data-cat]').forEach(bindCat);
       root.querySelector('#cat-new').addEventListener('click', async () => {
-        const name = await promptModal({ title: 'Nueva categoría', ok: 'Crear', validate: (v) => nameError(S.state.categories, v) });
-        if (name === null) return;
-        const r = await S.addCategory(name);
+        const res = await categoryModal({ title: 'Nueva categoría', ok: 'Crear', validate: (v) => nameError(S.state.categories, v) });
+        if (res === null) return;
+        const r = await S.saveCategory(null, res.name, res.icon);
         if (r.error) { toast(r.error); return; }
         const tmp = document.createElement('div');
         tmp.innerHTML = catChip(r.name, true);
@@ -1454,7 +1519,7 @@ function viewExpenseForm({ expenseId, msiId, cardId }) {
         root.querySelector('#f-cat').classList.remove('error');
       });
       bindWhenField(root);
-      dropdowns(root, [['#f-card .choices', 'Elige una tarjeta']]);
+      dropdowns(root, [['#f-card .choices', 'Elige una tarjeta'], ['#cats', 'Elige una categoría']]);
       f.amount.addEventListener('input', () => { root.querySelector('#f-amount').classList.remove('error'); update(); });
       f.date.addEventListener('change', update);
       update();
@@ -1650,6 +1715,7 @@ function viewCategories(kind = 'gastos') {
   const rows = cfg.list.map((c) => {
     const n = cfg.usage(c);
     return `<div class="list-item">
+      ${labels ? '' : catBadge(c)}
       <div class="grow"><b>${esc(c)}</b><div class="small muted">${n ? `${n} ${cfg.one}${n === 1 ? '' : 's'}` : cfg.none}</div></div>
       <button type="button" class="icon-btn" data-rename="${esc(c)}" aria-label="Cambiar nombre de ${esc(c)}">${icon('pencil')}</button>
       <button type="button" class="icon-btn" data-remove="${esc(c)}" aria-label="Quitar ${esc(c)}">${icon('trash')}</button>
@@ -1662,6 +1728,13 @@ function viewCategories(kind = 'gastos') {
       <button class="btn" id="cat-add" style="margin-top:1rem">${icon('plus')} Nueva ${cfg.noun}</button>`,
     mount(root) {
       root.querySelector('#cat-add').addEventListener('click', async () => {
+        if (!labels) {
+          const res = await categoryModal({ title: 'Nueva categoría', ok: 'Crear', validate: (v) => nameError(cfg.state(), v, null, cfg.noun) });
+          if (res === null) return;
+          const r = await S.saveCategory(null, res.name, res.icon);
+          if (r.error) toast(r.error); else { toast('Categoría creada', true); render(); }
+          return;
+        }
         const name = await promptModal({ title: `Nueva ${cfg.noun}`, ok: 'Crear', validate: (v) => nameError(cfg.state(), v, null, cfg.noun) });
         if (name === null) return;
         const r = await cfg.add(name);
@@ -1669,6 +1742,13 @@ function viewCategories(kind = 'gastos') {
       });
       root.querySelectorAll('[data-rename]').forEach((b) => b.addEventListener('click', async () => {
         const old = b.dataset.rename;
+        if (!labels) {
+          const res = await categoryModal({ title: 'Editar categoría', name: old, iconName: categoryIconName(S.state, old), validate: (v) => nameError(cfg.state(), v, old, cfg.noun) });
+          if (res === null) return;
+          const r = await S.saveCategory(old, res.name, res.icon);
+          if (r.error) toast(r.error); else { toast('Categoría guardada', true); render(); }
+          return;
+        }
         const name = await promptModal({ title: 'Cambiar nombre', value: old, validate: (v) => nameError(cfg.state(), v, old, cfg.noun) });
         if (name === null) return;
         const r = await cfg.rename(old, name);
@@ -1888,8 +1968,8 @@ function viewFixedForm(id) {
           <label class="field" id="f-name"><span class="label">Nombre</span><input type="text" name="name" maxlength="30" value="${esc(v.name)}" placeholder="${income ? 'Ej. Nómina' : 'Ej. Renta, Netflix'}" autocomplete="off"><div class="err">Escribe un nombre</div></label>
           <label class="field" id="f-amount"><span class="label">Monto</span><div class="money-input"><span>$</span><input type="text" inputmode="decimal" name="amount" placeholder="0.00" value="${esc(v.amount)}" autocomplete="off"></div><div class="hint">Si cambia de un mes a otro, lo ajustas al confirmar.</div><div class="err">Escribe una cantidad válida</div></label>
           <div class="field" id="f-acc"><span class="label">${income ? '¿A qué cuenta llega?' : '¿De qué cuenta sale?'}</span><div class="choices">${chips}</div><div class="err">Elige una cuenta</div></div>
-          <label class="field" id="f-cat"><span class="label">Categoría</span><select name="category"><option value="">Elige una categoría</option>${cats.map((c) => `<option value="${esc(c)}" ${c === st.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><div class="err">Elige una categoría</div></label>
-          <div class="field" id="f-labels"><span class="label">Etiquetas <span class="muted small">(opcional)</span></span><div class="choices">${sortedLabels(d.labels).map((l) => `<button type="button" class="choice" data-label="${esc(l)}" aria-pressed="${st.labels.includes(l)}">${esc(l)}</button>`).join('') || '<span class="muted small">No tienes etiquetas todavía.</span>'}</div></div>
+          <div class="field" id="f-cat"><span class="label">Categoría</span>${catFieldHtml(cats, st.category)}<div class="err">Elige una categoría</div></div>
+          <div class="field" id="f-labels"><span class="label">Etiquetas <span class="muted small">(opcional)</span></span><div class="choices"><button type="button" class="choice none" data-label="" aria-pressed="${!st.labels.length}">Sin etiqueta</button>${sortedLabels(d.labels).map((l) => `<button type="button" class="choice" data-label="${esc(l)}" aria-pressed="${st.labels.includes(l)}">${esc(l)}</button>`).join('') || '<span class="muted small">No tienes etiquetas todavía.</span>'}</div></div>
           <label class="field"><span class="label">¿Cada cuándo?</span><select name="freq">${Object.entries(R.FREQS).map(([k, l]) => `<option value="${k}" ${k === st.freq ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           ${st.freq === 'twice' ? `<div class="row" style="gap:.5rem"><label class="field grow"><span class="label">Primer día</span><input type="text" inputmode="numeric" name="day" maxlength="2" value="${esc(v.day || 15)}"></label>
             <label class="field grow"><span class="label">Segundo día</span><input type="text" inputmode="numeric" name="day2" maxlength="2" value="${esc(v.day2 || 30)}"></label></div>
@@ -1914,12 +1994,12 @@ function viewFixedForm(id) {
           box.querySelectorAll('[data-acc],[data-card]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
         }));
         box.querySelectorAll('[data-label]').forEach((b) => b.addEventListener('click', () => {
-          const l = b.dataset.label;
-          st.labels = st.labels.includes(l) ? st.labels.filter((x) => x !== l) : [...st.labels, l];
-          b.setAttribute('aria-pressed', String(st.labels.includes(l)));
+          st.labels = b.dataset.label ? [b.dataset.label] : [];
+          box.querySelectorAll('[data-label]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.label ? st.labels.includes(x.dataset.label) : !st.labels.length)));
         }));
         bindDateField(box);
-        dropdowns(box, [['#f-acc .choices', 'Elige una cuenta'], ['#f-labels .choices', 'Sin etiquetas', { multi: true }]]);
+        bindCatField(box);
+        dropdowns(box, [['#f-acc .choices', 'Elige una cuenta'], ['#f-labels .choices', 'Sin etiqueta', { names: true }]]);
         f.addEventListener('submit', async (e) => {
           e.preventDefault();
           const k = snap();

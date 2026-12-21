@@ -1,5 +1,6 @@
 // Datos de la app. Todo se guarda como un solo JSON (son pocos datos y así el respaldo es trivial).
 import { storageGet, storageSet } from './native.js';
+import { categoryIconName } from './category-icons.js';
 import { DEFAULT_CATEGORIES, nameError, cleanName, insertCategory, applyRename, migrateLegacy, upgradeDefaultCategories, usage, labelUsage, renameLabel, removeLabel } from './categories.js';
 import { adjustmentFor, accountBalance, nowTime, timeOf } from './ledger.js';
 
@@ -14,6 +15,7 @@ function emptyState() {
     txs: [],       // movimientos de esas cuentas: ver ledger.js
     labels: [],    // etiquetas (nombres)
     categories: [...DEFAULT_CATEGORIES], // nombres de categorías de gastos (editables)
+    categoryIcons: {}, // ícono elegido por categoría (nombre → ícono de Bootstrap); las demás usan el de la lista base
     expenses: [],  // { id, cardId, date, amount (centavos), category, desc }
     msi: [],       // { id, cardId, date, amount (centavos, total), months, category, desc }
     payments: [],  // { id, cardId, cutoff, amount (centavos), date }
@@ -59,10 +61,11 @@ export function replaceAll(data, { silent = false } = {}) {
   const base = emptyState();
   // Solo se toman los campos de esta app (así también sirve un respaldo de Odie para Android: se traen tarjetas y gastos).
   const pick = {};
-  for (const k of ['cards', 'accounts', 'txs', 'labels', 'categories', 'expenses', 'msi', 'payments', 'recurring']) if (k in data) pick[k] = data[k];
+  for (const k of ['cards', 'accounts', 'txs', 'labels', 'categories', 'categoryIcons', 'expenses', 'msi', 'payments', 'recurring']) if (k in data) pick[k] = data[k];
   Object.assign(state, base, pick, { settings: { ...base.settings, ...(data.settings || {}) } });
   for (const k of ['cards', 'accounts', 'txs', 'labels', 'expenses', 'msi', 'payments', 'recurring']) if (!Array.isArray(state[k])) state[k] = [];
   if (!Array.isArray(state.categories)) state.categories = [...DEFAULT_CATEGORIES];
+  if (!state.categoryIcons || typeof state.categoryIcons !== 'object' || Array.isArray(state.categoryIcons)) state.categoryIcons = {};
   migrateLegacy(state);
   upgradeDefaultCategories(state);
   backfillTimes(state);
@@ -106,8 +109,29 @@ export async function renameCategory(oldName, newName) {
   return { name: cleanName(newName) };
 }
 
+/** Crea (oldName = null) o edita una categoría: nombre e ícono. Devuelve { name } o { error }. */
+export async function saveCategory(oldName, name, iconName) {
+  let finalName = oldName;
+  const keep = oldName ? categoryIconName(state, oldName) : null;
+  if (oldName === null) {
+    const r = await addCategory(name);
+    if (r.error) return r;
+    finalName = r.name;
+  } else if (cleanName(name) !== oldName) {
+    const r = await renameCategory(oldName, name);
+    if (r.error) return r;
+    finalName = r.name;
+    delete state.categoryIcons[oldName];
+  }
+  const chosen = iconName || keep;
+  if (chosen) state.categoryIcons[finalName] = chosen;
+  await persist();
+  return { name: finalName };
+}
+
 export function deleteCategory(name) {
   state.categories = state.categories.filter((c) => c !== name);
+  delete state.categoryIcons[name];
   return persist();
 }
 
