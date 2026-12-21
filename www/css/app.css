@@ -532,7 +532,7 @@ select { width: 100%; }
 .datebox { position: relative; min-width: 0; height: 3.1rem; border: 2px solid var(--line); border-radius: 14px; background: var(--surface-2, var(--surface)); display: flex; align-items: center; padding: 0 2rem 0 .7rem; font-size: .88rem; }
 .datebox-text { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .datebox-text.empty { color: #7B7870; font-weight: 500; }
-.datebox input[type=date] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; min-width: 0; }
+.datebox input[type=date], .datebox input[type=datetime-local], .datebox input[type=time] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; min-width: 0; }
 .datebox .clear-btn { z-index: 1; }
 
 /* Insignia con ícono para cuentas y tarjetas */
@@ -549,3 +549,9 @@ select { width: 100%; }
 .swatch.custom { position: relative; display: grid; place-items: center; overflow: hidden; color: var(--ink-2); background: conic-gradient(#e5484d, #f5a524, #3dd68c, #3b9eff, #a78bfa, #e5484d); }
 .swatch.custom svg { width: 1.2rem; height: 1.2rem; color: #fff; filter: drop-shadow(0 0 2px rgba(0,0,0,.6)); }
 .swatch.custom input[type=color] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; }
+
+.datebox.when { height: auto; min-height: 3.4rem; padding: .6rem .9rem; gap: .7rem; font-size: 1rem; }
+.datebox.when svg { width: 1.3rem; height: 1.3rem; color: var(--primary); flex: none; }
+.datebox.when .datebox-text { white-space: normal; font-weight: 600; }
+.datebox.when .datebox-text { flex: 1; min-width: 0; }
+.when-time { flex: none; background: var(--bg); border: 1px solid var(--line, #3a3836); border-radius: 999px; padding: .3rem .7rem; font-weight: 700; font-variant-numeric: tabular-nums; }

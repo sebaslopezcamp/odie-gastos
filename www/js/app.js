@@ -113,6 +113,30 @@ function bindTimeField(scope) {
   i.addEventListener('change', () => { t.textContent = i.value || 'Sin hora'; t.classList.toggle('empty', !i.value); });
 }
 
+const whenText = (d) => B.fmtDate(d, { weekday: true, year: true });
+
+/** Fecha y hora en un solo campo: al tocarlo abre el calendario del teléfono con la hora abajo. */
+function whenFieldHtml(date, time) {
+  return `<div class="datebox when" data-when>${icon('calendar')}
+    <span class="datebox-text" data-wt>${esc(whenText(date))}</span><span class="when-time" data-wh>${esc(time || 'Sin hora')}</span>
+    <input type="hidden" name="date" value="${esc(date)}"><input type="hidden" name="time" value="${esc(time || '')}">
+    <input type="datetime-local" class="when-input" lang="es-MX" value="${esc(`${date}T${time || '00:00'}`)}" aria-label="Fecha y hora">
+  </div>`;
+}
+function bindWhenField(scope) {
+  const w = scope.querySelector('[data-when]');
+  if (!w) return;
+  const inp = w.querySelector('.when-input'), hd = w.querySelector('input[name=date]'), ht = w.querySelector('input[name=time]');
+  inp.addEventListener('change', () => {
+    const [d, t] = inp.value.split('T');
+    if (!d) return;
+    hd.value = d; ht.value = t || '';
+    w.querySelector('[data-wt]').textContent = whenText(d); w.querySelector('[data-wh]').textContent = t || 'Sin hora';
+    w.closest('#f-date')?.classList.remove('error');
+    hd.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
 function dateFieldHtml(value) {
   const text = value ? B.fmtDate(value, { weekday: true, year: true }) : 'Elige una fecha';
   return `<div data-datefield>
@@ -980,14 +1004,9 @@ function viewMovForm({ id, q }) {
             <input type="text" name="note" value="${esc(st.note)}" placeholder="Ej. Cuencos, regalo" autocomplete="off"></label>
 
           <div class="field" id="f-date"><span class="label">¿Cuándo?</span>
-            <div class="choices" style="margin-bottom:.5rem">
-              <button type="button" class="choice" data-day="0">Hoy</button>
-              <button type="button" class="choice" data-day="-1">Ayer</button>
-            </div>
-            ${dateFieldHtml(st.date)}
+            ${whenFieldHtml(st.date, st.time)}
             <div class="err">Elige una fecha</div>
           </div>
-          ${timeFieldHtml(st.time)}
 
           <div class="section-actions">
             <button class="btn" type="submit">Guardar</button>
@@ -1000,7 +1019,6 @@ function viewMovForm({ id, q }) {
       const bind = () => {
         const f = box.querySelector('#f');
         const press = (sel, el) => box.querySelectorAll(sel).forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
-        const markDays = () => box.querySelectorAll('[data-day]').forEach((b) => b.setAttribute('aria-pressed', String(B.addDays(today(), +b.dataset.day) === f.date.value)));
 
         box.querySelectorAll('[data-mtype]').forEach((b) => b.addEventListener('click', () => { sync(); st.type = b.dataset.mtype; draw(); }));
         box.querySelectorAll('[data-acc]').forEach((b) => b.addEventListener('click', () => {
@@ -1028,13 +1046,9 @@ function viewMovForm({ id, q }) {
           draw();
         });
         f.category?.addEventListener('change', () => box.querySelector('#f-cat').classList.remove('error'));
-        bindDateField(box);
-        bindTimeField(box);
+        bindWhenField(box);
         formatAllMoney(box);
-        box.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => { setDateField(box, B.addDays(today(), +b.dataset.day)); markDays(); }));
-        f.date.addEventListener('change', markDays);
         f.amount.addEventListener('input', () => box.querySelector('#f-amount').classList.remove('error'));
-        markDays();
         if (!editing && !st.amount) setTimeout(() => f.amount.focus(), 150);
 
         f.addEventListener('submit', async (e) => {
@@ -1206,14 +1220,14 @@ function viewPay(cardId, cutoff) {
         ${data().accounts.length ? `<div class="field"><span class="label">¿De qué cuenta salió el dinero? <span class="muted small">(opcional)</span></span>
           <div class="choices"><button type="button" class="choice" data-from="" aria-pressed="true">No descontarlo de una cuenta</button>${data().accounts.map((a) => `<button type="button" class="choice" data-from="${a.id}" aria-pressed="false">${badgeFor(a, false, true)}${esc(a.name)}</button>`).join('')}</div></div>` : ''}
         <div class="field" id="f-date"><span class="label">¿Cuándo pagaste?</span>
-          ${dateFieldHtml(today())}
+          ${whenFieldHtml(today(), nowTimeStr())}
           <div class="err">Elige una fecha</div>
         </div>
         <button class="btn secondary" type="submit">Guardar pago</button>
       </form>`,
     mount(root) {
       const f = root.querySelector('#f');
-      bindDateField(root);
+      bindWhenField(root);
       let from = '';
       root.querySelectorAll('[data-from]').forEach((b) => b.addEventListener('click', () => {
         from = b.dataset.from;
@@ -1221,7 +1235,7 @@ function viewPay(cardId, cutoff) {
       }));
       const save = async (amount) => {
         if (!f.date.value) { root.querySelector('#f-date').classList.add('error'); return; }
-        await S.savePayment({ cardId, cutoff, amount, date: f.date.value, ...(from ? { fromAccountId: from } : {}) });
+        await S.savePayment({ cardId, cutoff, amount, date: f.date.value, ...(f.time.value ? { time: f.time.value } : {}), ...(from ? { fromAccountId: from } : {}) });
         toast('Pago registrado', true);
         back();
       };
@@ -1308,14 +1322,9 @@ function viewExpenseForm({ expenseId, msiId, cardId }) {
         </label>
 
         <div class="field" id="f-date"><span class="label">¿Cuándo?</span>
-          <div class="choices" style="margin-bottom:.5rem">
-            <button type="button" class="choice" data-day="0">Hoy</button>
-            <button type="button" class="choice" data-day="-1">Ayer</button>
-          </div>
-          ${dateFieldHtml(st.date)}
+          ${whenFieldHtml(st.date, st.time)}
           <div class="err">Elige una fecha</div>
         </div>
-        ${timeFieldHtml(st.time)}
 
         <div class="preview" id="preview" hidden></div>
 
@@ -1333,7 +1342,6 @@ function viewExpenseForm({ expenseId, msiId, cardId }) {
         const card = S.getCard(st.cardId);
         const amount = B.parseMoney(f.amount.value);
         root.querySelector('#f-amount .label').textContent = st.isMsi ? '¿Cuánto costó en total?' : '¿Cuánto gastaste?';
-        root.querySelectorAll('[data-day]').forEach((b) => b.setAttribute('aria-pressed', String(B.addDays(today(), +b.dataset.day) === f.date.value)));
         if (!card || !f.date.value) { preview.hidden = true; return; }
         const cutoff = B.statementCutoffFor(card, f.date.value);
         if (st.isMsi) {
@@ -1384,9 +1392,7 @@ function viewExpenseForm({ expenseId, msiId, cardId }) {
         st.category = r.name; press('[data-cat]', chip);
         root.querySelector('#f-cat').classList.remove('error');
       });
-      bindDateField(root);
-      bindTimeField(root);
-      root.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => setDateField(root, B.addDays(today(), +b.dataset.day))));
+      bindWhenField(root);
       f.amount.addEventListener('input', () => { root.querySelector('#f-amount').classList.remove('error'); update(); });
       f.date.addEventListener('change', update);
       update();
