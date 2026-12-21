@@ -512,5 +512,15 @@ select { width: 100%; }
 .pos-text { color: var(--ok); }
 .link-btn { display: inline-flex; align-items: center; gap: .2rem; color: var(--primary-text); font-weight: 700; text-decoration: none; margin-top: 1rem; }
 .link-btn svg { width: 1rem; height: 1rem; }
-#q { flex: 1; min-width: 0; }
+
 .icon-btn[disabled] { opacity: .3; }
+
+/* Búsqueda con botón de borrar y botón de filtros con ícono */
+.search-wrap { position: relative; min-width: 0; }
+.search-wrap #q { width: 100%; padding-right: 2.6rem; }
+.clear-btn { position: absolute; right: .35rem; top: 50%; transform: translateY(-50%); width: 2rem; height: 2rem; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2); display: grid; place-items: center; }
+.clear-btn[hidden] { display: none; }
+.clear-btn svg { width: 1rem; height: 1rem; }
+#ftoggle { position: relative; width: 3.2rem; justify-content: center; padding-left: 0; padding-right: 0; }
+#ftoggle svg { width: 1.3rem; height: 1.3rem; }
+#ftoggle .count { position: absolute; top: -.35rem; right: -.35rem; min-width: 1.35rem; height: 1.35rem; padding: 0 .3rem; border-radius: 1rem; background: var(--primary); color: var(--on-primary, #04222a); font-size: .75rem; font-weight: 800; display: grid; place-items: center; }

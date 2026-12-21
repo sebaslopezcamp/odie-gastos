@@ -423,7 +423,9 @@ function viewMovements(q) {
       ${sel('acc', mf.acc, d.accounts.map((a) => [a.id, a.archived ? `${a.name} (archivada)` : a.name]), 'Todas las cuentas')}
       ${sel('cat', mf.cat, cats.map((c) => [c, c]), 'Todas las categorías')}
       ${sel('label', mf.label, d.labels.map((l) => [l, l]), 'Todas las etiquetas')}
-      <div class="row" style="gap:.5rem"><input type="date" data-f="from" value="${esc(mf.from)}" aria-label="Desde"><input type="date" data-f="to" value="${esc(mf.to)}" aria-label="Hasta"></div>
+      <div class="row" style="gap:.5rem;align-items:flex-end">
+        <label class="grow"><span class="label small">Desde</span><input type="date" data-f="from" value="${esc(mf.from)}"></label>
+        <label class="grow"><span class="label small">Hasta</span><input type="date" data-f="to" value="${esc(mf.to)}"></label></div>
       <button class="btn ghost" id="fclear">Limpiar filtros</button>
     </div>`;
 
@@ -448,8 +450,9 @@ function viewMovements(q) {
     tab: 'mov',
     html: `${topbar('Movimientos', { backBtn: false, right: `<a class="icon-btn" href="#/reportes" aria-label="Reportes">${icon('chart')}</a>` })}
       <div class="row" style="gap:.5rem;margin-bottom:.6rem">
-        <input type="search" id="q" placeholder="Buscar comercio, nota, categoría…" value="${esc(mf.q)}" autocomplete="off" enterkeyhint="search">
-        <button class="choice" id="ftoggle" aria-pressed="${mfActive() > 0}" style="flex:none">Filtros${mfActive() ? ` (${mfActive()})` : ''}</button>
+        <div class="search-wrap grow"><input type="text" id="q" placeholder="Buscar comercio, nota, categoría…" value="${esc(mf.q)}" autocomplete="off" enterkeyhint="search">
+          <button type="button" class="clear-btn" id="qclear" aria-label="Borrar búsqueda" ${mf.q ? '' : 'hidden'}>${icon('x')}</button></div>
+        <button class="choice" id="ftoggle" aria-label="Filtros" aria-pressed="${mfActive() > 0}" style="flex:none">${icon('filter')}${mfActive() ? `<span class="count">${mfActive()}</span>` : ''}</button>
       </div>
       <div id="panel-wrap">${panel()}</div>
       <div id="mlist">${listHtml()}</div>`,
@@ -457,13 +460,15 @@ function viewMovements(q) {
       const redraw = () => {
         root.querySelector('#mlist').innerHTML = listHtml();
         const t = root.querySelector('#ftoggle');
-        t.textContent = `Filtros${mfActive() ? ` (${mfActive()})` : ''}`;
+        t.innerHTML = `${icon('filter')}${mfActive() ? `<span class="count">${mfActive()}</span>` : ''}`;
         t.setAttribute('aria-pressed', String(mfActive() > 0));
         wireList();
       };
       const wireList = () => root.querySelector('#more')?.addEventListener('click', () => { movLimit += 100; redraw(); });
       wireList();
-      root.querySelector('#q').addEventListener('input', (e) => { mf.q = e.target.value; movLimit = 60; redraw(); });
+      const qi = root.querySelector('#q'), qc = root.querySelector('#qclear');
+      qi.addEventListener('input', (e) => { mf.q = e.target.value; qc.hidden = !mf.q; movLimit = 60; redraw(); });
+      qc.addEventListener('click', () => { mf.q = ''; qi.value = ''; qc.hidden = true; movLimit = 60; redraw(); qi.focus(); });
       root.querySelector('#ftoggle').addEventListener('click', () => {
         mfOpen = !mfOpen;
         root.querySelector('#fpanel').hidden = !mfOpen;

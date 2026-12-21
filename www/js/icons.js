@@ -13,6 +13,8 @@ const PATHS = {
   list: '<path d="M2 3h12v1.8H2zM2 7.1h12v1.8H2zM2 11.2h12V13H2z"/>',
   wallet: '<path d="M2.5 3h9.8a1.2 1.2 0 0 1 1.2 1.2V5H3.2a.7.7 0 0 0 0 1.4H15V13a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 13V4.5A1.5 1.5 0 0 1 2.5 3m9.2 6.4a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2"/>',
   swap: '<path d="M2 4.3h9.2V2L15 5.4l-3.8 3.4V6.5H2zM14 9.7H4.8V7.4L1 10.8l3.8 3.4v-2.3H14z"/>',
+  filter: '<path d="M1.5 2.5h13l-5 6v4.7l-3 1.8V8.5z"/>',
+  x: '<path d="M3.2 2.1 8 6.9l4.8-4.8 1.1 1.1L9.1 8l4.8 4.8-1.1 1.1L8 9.1l-4.8 4.8-1.1-1.1L6.9 8 2.1 3.2z"/>',
   chart: '<path d="M1.5 9h3v5.5h-3zM6.5 5h3v9.5h-3zM11.5 1.5h3v13h-3z"/>',
   // Cubiertos (dibujo propio, mismo estilo de 16x16)
   cutlery: '<path d="M3 1h1v4H3zM5.5 1h1v4h-1zM8 1h1v4H8z"/><path d="M3 5h6v1a3 3 0 0 1-2 2.8V15H5V8.8A3 3 0 0 1 3 6z"/><path d="M12 1c1.3 0 2.2 2.3 2.2 5 0 1.3-.5 2.1-1.2 2.4V15h-2V1z"/>',
