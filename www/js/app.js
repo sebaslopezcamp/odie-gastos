@@ -1117,19 +1117,18 @@ function viewAccount(id) {
   const gained = acc.type === 'yield' ? L.yieldTotal(acc, d) : null;
   return {
     html: `${topbar(acc.name, { right: `<a class="icon-btn" href="#/cuenta/${id}/editar" aria-label="Editar cuenta">${icon('pencil')}</a>` })}
-      <div class="panel">
-        <div class="row">${badgeFor(acc, false, true)}<span class="muted">${L.ACCOUNT_TYPES[acc.type] || ''}</span>${acc.archived ? '<span class="badge">Archivada</span>' : ''}</div>
+      <div class="acc-sticky"><div class="panel" style="margin:0">
+        <div class="row">${badgeFor(acc, false, true)}<span class="muted grow">${L.ACCOUNT_TYPES[acc.type] || ''}</span>${acc.archived ? '<span class="badge">Archivada</span>' : ''}<button type="button" class="icon-btn sm" id="adjust" aria-label="Ajustar saldo">${icon('pencil')}</button></div>
         <div class="balance-total ${bal < 0 ? 'neg-text' : ''}">${B.fmtMoney(bal)}</div>
         ${gained !== null ? `<p class="small muted" style="margin:0">Rendimientos ganados: <b>${B.fmtMoney(gained)}</b></p>` : ''}
-      </div>
-      <div class="btn-row" style="margin-top:.8rem">
-        <button class="btn secondary" id="adjust">Ajustar saldo</button>
-        ${acc.archived ? '' : `<a class="btn" href="#/mov-nuevo?acc=${id}">${icon('plus')} Movimiento</a>`}
-      </div>
+      </div></div>
+      ${acc.archived ? '' : `<a class="fab-add" href="#/mov-nuevo?acc=${id}" aria-label="Nuevo movimiento">${icon('plus')}</a>`}
       <h2>Movimientos</h2>
       ${list.length ? movGroups(shown, id) : '<div class="panel empty"><p>Esta cuenta todavía no tiene movimientos.</p></div>'}
       ${list.length > accLimit ? `<button class="btn secondary" id="more" style="margin-top:1rem">Ver más (${list.length - accLimit} restantes)</button>` : ''}`,
     mount(root) {
+      const tb = root.querySelector('.topbar'), card = root.querySelector('.acc-sticky');
+      if (tb && card) card.style.top = `${parseFloat(getComputedStyle(tb).top) + tb.offsetHeight}px`;
       root.querySelector('#more')?.addEventListener('click', () => { accLimit += 100; render(); });
       root.querySelector('#adjust').addEventListener('click', async () => {
         const v = await promptModal({
