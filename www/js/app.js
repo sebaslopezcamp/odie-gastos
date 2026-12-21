@@ -2354,7 +2354,11 @@ window.addEventListener('hashchange', () => {
   if (!location.hash) location.replace('#/');
   trackNav();
   render();
-  N.onResume(render);
+  // Al volver a la app se refresca la pantalla, pero no si estás llenando un formulario o hay una ventana abierta (se borraría lo escrito)
+  N.onResume(() => {
+    if (app.querySelector('form') || document.getElementById('modal-root')?.children.length) return;
+    render();
+  });
   N.requestPersistentStorage();
   N.registerServiceWorker();
 })();
