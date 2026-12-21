@@ -98,6 +98,7 @@ export function movements(data) {
       title, sub: t.type === 'transfer' ? `${from} → ${to}` : from,
       signed: t.type === 'transfer' ? 0 : t.type === 'expense' ? -t.amount : t.amount,
       amount: t.amount, category: t.category || '', labels: t.labels || [], note: t.note || '', payee: t.payee || '',
+      heading: t.type === 'expense' || t.type === 'income' ? t.category || title : title, detail: [t.note, t.payee].filter(Boolean).join(' - '),
       accountId: t.accountId, toAccountId: t.toAccountId || null, href: `#/mov/${t.id}/editar`,
     });
   }
@@ -106,6 +107,7 @@ export function movements(data) {
       key: `e:${e.id}`, kind: 'cc', id: e.id, type: 'expense', date: e.date, time: e.time || '', ts: e.ts,
       title: e.desc || e.category || 'Gasto', sub: cardName.get(e.cardId) || 'Tarjeta borrada',
       signed: -e.amount, amount: e.amount, category: e.category || '', labels: e.labels || [], note: '', payee: '',
+      heading: e.category || e.desc || 'Gasto', detail: e.desc || '',
       accountId: null, toAccountId: null, cardId: e.cardId, href: `#/gasto/${e.id}/editar`,
     });
   }
@@ -114,6 +116,7 @@ export function movements(data) {
       key: `m:${m.id}`, kind: 'msi', id: m.id, type: 'expense', date: m.date, time: m.time || '', ts: m.ts,
       title: `${m.desc || m.category || 'Compra'} (${m.months} meses)`, sub: cardName.get(m.cardId) || 'Tarjeta borrada',
       signed: -m.amount, amount: m.amount, category: m.category || '', labels: m.labels || [], note: '', payee: '',
+      heading: m.category || m.desc || 'Compra', detail: `${m.desc || ''} (${m.months} meses)`.trim(),
       accountId: null, toAccountId: null, cardId: m.cardId, href: `#/msi/${m.id}/editar`,
     });
   }
@@ -123,6 +126,7 @@ export function movements(data) {
       key: `p:${p.id}`, kind: 'cardpay', id: p.id, type: 'cardpay', date: p.date, time: p.time || '', ts: p.ts,
       title: `Pago de ${cardName.get(p.cardId) || 'tarjeta'}`, sub: from ? `${from} → tarjeta` : 'Tarjeta de crédito',
       signed: p.fromAccountId ? -p.amount : 0, amount: p.amount, category: '', labels: [], note: '', payee: '',
+      heading: `Pago de ${cardName.get(p.cardId) || 'tarjeta'}`, detail: '',
       accountId: p.fromAccountId || null, toAccountId: null, cardId: p.cardId, href: `#/tarjeta/${p.cardId}/corte/${p.cutoff}`,
     });
   }

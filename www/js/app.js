@@ -602,15 +602,22 @@ function amountTone(m, signed) {
   return '';
 }
 
+/** Ícono de un movimiento: el de su categoría, o uno propio para transferencias, rendimientos, ajustes y pagos. */
+function movIcon(m) {
+  const special = { transfer: icon('swap'), yield: icon('yield'), adjust: icon('adjust'), cardpay: icon('card') }[m.type];
+  if (special) return `<span class="cbadge mov neutral">${special}</span>`;
+  return `<span class="cbadge mov">${icon('ti:' + categoryIconName(S.state, m.category))}</span>`;
+}
+
 function movRow(m, accountId = null) {
   const signed = accountId ? L.signedFor(m, accountId) : m.signed;
   const sign = signed > 0 ? '+' : signed < 0 ? '−' : '';
   const shown = signed !== 0 ? Math.abs(signed) : m.amount;
   const tags = (m.labels || []).map((l) => `<span class="tag">${esc(l)}</span>`).join('');
-  const meta = [m.time, esc(m.sub), m.category ? esc(m.category) : ''].filter(Boolean).join(' · ');
-  return `<a class="list-item" href="${m.href}">
-    <div class="grow"><div><b>${esc(m.title)}</b></div><div class="small muted">${meta}</div>${tags ? `<div style="margin-top:.2rem">${tags}</div>` : ''}</div>
-    <div class="amount ${amountTone(m, signed)}">${sign}${B.fmtMoney(shown)}</div>
+  return `<a class="list-item mov-row" href="${m.href}">
+    ${movIcon(m)}
+    <div class="grow"><div><b>${esc(m.heading || m.title)}</b></div><div class="small muted">${esc(m.sub)}</div>${m.detail ? `<div class="small muted mov-detail">${esc(m.detail)}</div>` : ''}${tags ? `<div style="margin-top:.2rem">${tags}</div>` : ''}</div>
+    <div class="amt-col"><div class="amount ${amountTone(m, signed)}">${sign}${B.fmtMoney(shown)}</div>${m.time ? `<div class="small muted">${esc(m.time)}</div>` : ''}</div>
   </a>`;
 }
 

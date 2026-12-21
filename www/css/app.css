@@ -602,3 +602,12 @@ button { color: inherit; }
 /* Selector de íconos con buscador */
 .icon-grid.scroll { max-height: 15.5rem; overflow-y: auto; padding: .15rem; }
 .icon-msg { margin-top: .5rem; }
+
+/* Fila de movimiento (estilo Wallet): ícono, categoría/cuenta/nota y monto con hora */
+.mov-row { align-items: flex-start; gap: .75rem; }
+.cbadge.mov { width: 2.6rem; height: 2.6rem; border-radius: 50%; margin-top: .1rem; }
+.cbadge.mov svg { width: 1.35rem; height: 1.35rem; }
+.cbadge.neutral { background: var(--surface-2); color: var(--ink-2); }
+.mov-row .amt-col { text-align: right; flex: none; margin-left: auto; }
+.mov-row .amt-col .small { margin-top: .1rem; }
+.mov-detail { overflow-wrap: anywhere; }
