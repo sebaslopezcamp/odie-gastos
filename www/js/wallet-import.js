@@ -1,6 +1,10 @@
 // Importador de historial de Wallet (BudgetBakers). Lógica pura, sin acceso al DOM.
 // Los datos nunca salen del teléfono: el archivo se lee y se procesa aquí mismo.
 
+const HM = (ms) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
 const DAY = (ms) => {
   const d = new Date(ms);
   const p = (n) => String(n).padStart(2, '0');
@@ -116,7 +120,7 @@ export function build(rows, mapping, seen = new Set()) {
     const id = imp(from); imp(to);
     if (seen.has(id)) { bump('duplicados'); continue; }
     if (a.kind === 'account' && b.kind === 'account') {
-      const tx = { type: 'transfer', accountId: a.accountId, toAccountId: b.accountId, amount: from.amount, date: DAY(from.ts), ts: from.ts, imp: id };
+      const tx = { type: 'transfer', accountId: a.accountId, toAccountId: b.accountId, amount: from.amount, date: DAY(from.ts), ts: from.ts, time: HM(from.ts), imp: id };
       if (from.note) tx.note = from.note;
       txs.push(tx); bump('transferencias');
     } else if (a.kind === 'account') {
@@ -139,7 +143,7 @@ export function build(rows, mapping, seen = new Set()) {
     const date = DAY(r.ts);
     if (d.kind === 'card') {
       if (r.type !== 'expense') { bump('omitidos'); continue; }
-      const e = { cardId: d.cardId, date, amount: r.amount, category: r.category || 'Other', desc: r.note || r.payee || '', ts: r.ts, imp: id };
+      const e = { cardId: d.cardId, date, amount: r.amount, category: r.category || 'Other', desc: r.note || r.payee || '', ts: r.ts, time: HM(r.ts), imp: id };
       if (r.label) { e.labels = [r.label]; labels.add(r.label); }
       cats.add(e.category); expenses.push(e); bump('gastos de tarjeta');
       continue;
@@ -147,7 +151,7 @@ export function build(rows, mapping, seen = new Set()) {
     const isLoose = looseSet.has(r);
     let tx;
     if (isLoose && r.type === 'income' && d.isYield) {
-      tx = { type: 'yield', accountId: d.accountId, amount: r.amount, date, ts: r.ts, imp: id };
+      tx = { type: 'yield', accountId: d.accountId, amount: r.amount, date, ts: r.ts, time: HM(r.ts), imp: id };
       if (r.note) tx.note = r.note;
       bump('rendimientos');
     } else {

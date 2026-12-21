@@ -4,6 +4,7 @@ import * as L from './ledger.js';
 import * as W from './wallet-import.js';
 import * as R from './recurring.js';
 import { PICKER_ICONS, itemIcon } from './icons.js';
+import { nowTime as nowTimeStr } from './ledger.js';
 import * as N from './native.js';
 import { icon } from './icons.js';
 import { nameError } from './categories.js';
@@ -70,6 +71,47 @@ function confirmModal({ title, text = '', ok = 'Sí', cancel = 'Cancelar', dange
 // el campo vacío. Este siempre deja una fecha elegida.
 
 const WEEKDAYS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+/** Pone comas de miles mientras se escribe: 1234567.5 -> 1,234,567.5 (máx. 2 decimales). */
+function fmtTyping(raw) {
+  const s = String(raw).replace(/[^\d.]/g, '');
+  const i = s.indexOf('.');
+  let int = i < 0 ? s : s.slice(0, i);
+  const dec = i < 0 ? null : s.slice(i + 1).replace(/\./g, '').slice(0, 2);
+  int = int.replace(/^0+(?=\d)/, '');
+  if (!int && dec !== null) int = '0';
+  const g = int.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return dec === null ? g : `${g}.${dec}`;
+}
+function formatMoneyInput(el) {
+  const before = el.value;
+  const pos = el.selectionStart ?? before.length;
+  const keep = before.slice(0, pos).replace(/[^\d.]/g, '').length; // dígitos y punto a la izquierda del cursor
+  const out = fmtTyping(before);
+  if (out === before) return;
+  el.value = out;
+  let n = 0, np = out.length;
+  if (pos >= before.length) np = out.length; // escribiendo al final: el cursor se queda al final
+  else if (keep === 0) np = 0;
+  else for (let k = 0; k < out.length; k++) { if (/[\d.]/.test(out[k]) && ++n === keep) { np = k + 1; break; } }
+  try { el.setSelectionRange(np, np); } catch { /* algunos tipos de campo no lo permiten */ }
+}
+document.addEventListener('input', (e) => {
+  if (e.target.matches?.('input[inputmode=decimal]')) formatMoneyInput(e.target);
+});
+const formatAllMoney = (scope = document) => scope.querySelectorAll('input[inputmode=decimal]').forEach((el) => { if (el.value) el.value = fmtTyping(el.value); });
+
+function timeFieldHtml(value) {
+  return `<div class="field"><span class="label">Hora <span class="muted small">(opcional)</span></span>
+    <div class="datebox timebox"><span class="datebox-text ${value ? '' : 'empty'}" data-tt>${esc(value || 'Sin hora')}</span>
+      <input type="time" name="time" value="${esc(value || '')}" aria-label="Hora"></div></div>`;
+}
+function bindTimeField(scope) {
+  const i = scope.querySelector('input[name=time]');
+  if (!i) return;
+  const t = scope.querySelector('[data-tt]');
+  i.addEventListener('change', () => { t.textContent = i.value || 'Sin hora'; t.classList.toggle('empty', !i.value); });
+}
 
 function dateFieldHtml(value) {
   const text = value ? B.fmtDate(value, { weekday: true, year: true }) : 'Elige una fecha';
@@ -158,6 +200,7 @@ function promptModal({ title, value = '', ok = 'Guardar', max = 24, placeholder 
         </div>
       </div>`;
     const input = root.querySelector('#pm-input');
+    if (mode === 'decimal' && input.value) input.value = fmtTyping(input.value);
     const field = input.closest('.field');
     const submit = () => {
       const err = validate(input.value);
@@ -322,7 +365,7 @@ function movRow(m, accountId = null) {
   const sign = signed > 0 ? '+' : signed < 0 ? '−' : '';
   const shown = signed !== 0 ? Math.abs(signed) : m.amount;
   const tags = (m.labels || []).map((l) => `<span class="tag">${esc(l)}</span>`).join('');
-  const meta = [esc(m.sub), m.category ? esc(m.category) : ''].filter(Boolean).join(' · ');
+  const meta = [m.time, esc(m.sub), m.category ? esc(m.category) : ''].filter(Boolean).join(' · ');
   return `<a class="list-item" href="${m.href}">
     <div class="grow"><div><b>${esc(m.title)}</b></div><div class="small muted">${meta}</div>${tags ? `<div style="margin-top:.2rem">${tags}</div>` : ''}</div>
     <div class="amount ${amountTone(m, signed)}">${sign}${B.fmtMoney(shown)}</div>
@@ -883,6 +926,7 @@ function viewMovForm({ id, q }) {
     payee: ex?.payee || '',
     note: ex?.note || '',
     date: ex?.date || today(),
+    time: ex ? ex.time || '' : nowTimeStr(),
   };
   const editing = !!ex;
 
@@ -900,6 +944,7 @@ function viewMovForm({ id, q }) {
         st.amount = f.amount.value;
         st.note = f.note.value;
         st.date = f.date.value;
+        if (f.time) st.time = f.time.value;
         if (f.payee) st.payee = f.payee.value;
         if (f.category) st.category = f.category.value;
       };
@@ -942,6 +987,7 @@ function viewMovForm({ id, q }) {
             ${dateFieldHtml(st.date)}
             <div class="err">Elige una fecha</div>
           </div>
+          ${timeFieldHtml(st.time)}
 
           <div class="section-actions">
             <button class="btn" type="submit">Guardar</button>
@@ -983,6 +1029,8 @@ function viewMovForm({ id, q }) {
         });
         f.category?.addEventListener('change', () => box.querySelector('#f-cat').classList.remove('error'));
         bindDateField(box);
+        bindTimeField(box);
+        formatAllMoney(box);
         box.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => { setDateField(box, B.addDays(today(), +b.dataset.day)); markDays(); }));
         f.date.addEventListener('change', markDays);
         f.amount.addEventListener('input', () => box.querySelector('#f-amount').classList.remove('error'));
@@ -1004,6 +1052,7 @@ function viewMovForm({ id, q }) {
           if (!ok) { box.querySelector('.error')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
 
           const tx = { ...(editing ? { id: ex.id, ts: ex.ts } : {}), type: t, accountId: st.accountId, amount, date: st.date };
+          if (st.time) tx.time = st.time;
           if (st.note.trim()) tx.note = st.note.trim();
           if (t === 'transfer') tx.toAccountId = st.toAccountId;
           if (t === 'expense' || t === 'income') {
@@ -1209,6 +1258,7 @@ function viewExpenseForm({ expenseId, msiId, cardId }) {
     desc: existing?.desc || '',
     category: existing?.category || '',
     date: existing?.date || today(),
+    time: existing ? existing.time || '' : nowTimeStr(),
   };
   const editing = !!existing;
   const title = editing ? (st.isMsi ? 'Compra a meses' : 'Editar gasto') : 'Anotar gasto';
@@ -1265,6 +1315,7 @@ function viewExpenseForm({ expenseId, msiId, cardId }) {
           ${dateFieldHtml(st.date)}
           <div class="err">Elige una fecha</div>
         </div>
+        ${timeFieldHtml(st.time)}
 
         <div class="preview" id="preview" hidden></div>
 
@@ -1334,6 +1385,7 @@ function viewExpenseForm({ expenseId, msiId, cardId }) {
         root.querySelector('#f-cat').classList.remove('error');
       });
       bindDateField(root);
+      bindTimeField(root);
       root.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => setDateField(root, B.addDays(today(), +b.dataset.day))));
       f.amount.addEventListener('input', () => { root.querySelector('#f-amount').classList.remove('error'); update(); });
       f.date.addEventListener('change', update);
@@ -1351,7 +1403,7 @@ function viewExpenseForm({ expenseId, msiId, cardId }) {
         if (st.isMsi && !(st.months >= 2 && st.months <= 60)) { toast('Elige a cuántos meses'); ok = false; }
         if (!ok) { root.querySelector('.error')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
 
-        const item = { cardId: st.cardId, amount, category: st.category, desc: f.desc.value.trim(), date: f.date.value };
+        const item = { cardId: st.cardId, amount, category: st.category, desc: f.desc.value.trim(), date: f.date.value, ...(f.time.value ? { time: f.time.value } : {}) };
         // Si cambió de tipo (contado <-> MSI), se borra de la lista anterior
         if (expenseId && st.isMsi) await S.deleteExpense(expenseId);
         if (msiId && !st.isMsi) await S.deleteMsi(msiId);
@@ -1967,6 +2019,7 @@ function render() {
   bar.hidden = !view.tab;
   document.body.classList.toggle('has-tabbar', !!view.tab);
   if (view.tab) bar.innerHTML = tabbarHtml(view.tab);
+  setTimeout(() => formatAllMoney(app), 0);
   app.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => back()));
   view.mount?.(app);
 }

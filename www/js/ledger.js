@@ -64,7 +64,17 @@ export function yieldTotal(account, data, { from = '0000-00-00', to = '9999-99-9
 
 // ---------- Lista unificada de movimientos ----------
 
-const byNewest = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.ts || 0) - (a.ts || 0));
+const pad2 = (n) => String(n).padStart(2, '0');
+/** Hora local "HH:MM" de un instante (ms). */
+export const timeOf = (ms) => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+export const nowTime = () => timeOf(Date.now());
+
+// Del más nuevo al más viejo: por fecha, luego por hora (si ambos la tienen) y al final por orden de captura
+const byNewest = (a, b) => {
+  if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+  if (a.time && b.time && a.time !== b.time) return a.time < b.time ? 1 : -1;
+  return (b.ts || 0) - (a.ts || 0);
+};
 
 /**
  * Todos los movimientos juntos, del más nuevo al más viejo.
@@ -84,7 +94,7 @@ export function movements(data) {
         : t.type === 'adjust' ? 'Ajuste de saldo'
           : t.payee || t.note || t.category || TX_LABELS[t.type];
     out.push({
-      key: `t:${t.id}`, kind: 'tx', id: t.id, type: t.type, date: t.date, ts: t.ts,
+      key: `t:${t.id}`, kind: 'tx', id: t.id, type: t.type, date: t.date, time: t.time || '', ts: t.ts,
       title, sub: t.type === 'transfer' ? `${from} → ${to}` : from,
       signed: t.type === 'transfer' ? 0 : t.type === 'expense' ? -t.amount : t.amount,
       amount: t.amount, category: t.category || '', labels: t.labels || [], note: t.note || '', payee: t.payee || '',
@@ -93,7 +103,7 @@ export function movements(data) {
   }
   for (const e of data.expenses || []) {
     out.push({
-      key: `e:${e.id}`, kind: 'cc', id: e.id, type: 'expense', date: e.date, ts: e.ts,
+      key: `e:${e.id}`, kind: 'cc', id: e.id, type: 'expense', date: e.date, time: e.time || '', ts: e.ts,
       title: e.desc || e.category || 'Gasto', sub: cardName.get(e.cardId) || 'Tarjeta borrada',
       signed: -e.amount, amount: e.amount, category: e.category || '', labels: e.labels || [], note: '', payee: '',
       accountId: null, toAccountId: null, cardId: e.cardId, href: `#/gasto/${e.id}/editar`,
@@ -101,7 +111,7 @@ export function movements(data) {
   }
   for (const m of data.msi || []) {
     out.push({
-      key: `m:${m.id}`, kind: 'msi', id: m.id, type: 'expense', date: m.date, ts: m.ts,
+      key: `m:${m.id}`, kind: 'msi', id: m.id, type: 'expense', date: m.date, time: m.time || '', ts: m.ts,
       title: `${m.desc || m.category || 'Compra'} (${m.months} meses)`, sub: cardName.get(m.cardId) || 'Tarjeta borrada',
       signed: -m.amount, amount: m.amount, category: m.category || '', labels: m.labels || [], note: '', payee: '',
       accountId: null, toAccountId: null, cardId: m.cardId, href: `#/msi/${m.id}/editar`,
@@ -110,7 +120,7 @@ export function movements(data) {
   for (const p of data.payments || []) {
     const from = p.fromAccountId ? accName.get(p.fromAccountId) || 'Cuenta borrada' : '';
     out.push({
-      key: `p:${p.id}`, kind: 'cardpay', id: p.id, type: 'cardpay', date: p.date, ts: p.ts,
+      key: `p:${p.id}`, kind: 'cardpay', id: p.id, type: 'cardpay', date: p.date, time: p.time || '', ts: p.ts,
       title: `Pago de ${cardName.get(p.cardId) || 'tarjeta'}`, sub: from ? `${from} → tarjeta` : 'Tarjeta de crédito',
       signed: p.fromAccountId ? -p.amount : 0, amount: p.amount, category: '', labels: [], note: '', payee: '',
       accountId: p.fromAccountId || null, toAccountId: null, cardId: p.cardId, href: `#/tarjeta/${p.cardId}/corte/${p.cutoff}`,

@@ -1,7 +1,7 @@
 // Datos de la app. Todo se guarda como un solo JSON (son pocos datos y así el respaldo es trivial).
 import { storageGet, storageSet } from './native.js';
 import { DEFAULT_CATEGORIES, nameError, cleanName, insertCategory, applyRename, migrateLegacy, upgradeDefaultCategories, usage, labelUsage, renameLabel, removeLabel } from './categories.js';
-import { adjustmentFor, accountBalance } from './ledger.js';
+import { adjustmentFor, accountBalance, nowTime, timeOf } from './ledger.js';
 
 const KEY = 'odie-gastos-data';
 export const DATA_VERSION = 2;
@@ -47,6 +47,13 @@ export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
+/** Lo importado de Wallet traía la hora completa en `ts`: se guarda como hora local. */
+function backfillTimes(st) {
+  for (const list of [st.txs, st.expenses]) {
+    for (const x of list) if (x.imp && !x.time && Number.isFinite(x.ts)) x.time = timeOf(x.ts);
+  }
+}
+
 /** Reemplaza todo (al cargar o al recuperar un respaldo). */
 export function replaceAll(data, { silent = false } = {}) {
   const base = emptyState();
@@ -58,6 +65,7 @@ export function replaceAll(data, { silent = false } = {}) {
   if (!Array.isArray(state.categories)) state.categories = [...DEFAULT_CATEGORIES];
   migrateLegacy(state);
   upgradeDefaultCategories(state);
+  backfillTimes(state);
   if (!silent) return persist();
 }
 
@@ -67,16 +75,16 @@ export function validateBackup(data) {
 
 // ---------- Operaciones ----------
 
-function upsert(list, item) {
+function upsert(list, item, withTime = false) {
   const i = list.findIndex((x) => x.id === item.id);
   if (i >= 0) list[i] = { ...list[i], ...item };
-  else list.push({ id: uid(), ts: Date.now(), ...item });
+  else list.push({ id: uid(), ts: Date.now(), ...(withTime ? { time: nowTime() } : {}), ...item });
 }
 
 export function saveCard(card) { upsert(state.cards, card); return persist(); }
-export function saveExpense(e) { upsert(state.expenses, e); return persist(); }
-export function saveMsi(m) { upsert(state.msi, m); return persist(); }
-export function savePayment(p) { upsert(state.payments, p); return persist(); }
+export function saveExpense(e) { upsert(state.expenses, e, true); return persist(); }
+export function saveMsi(m) { upsert(state.msi, m, true); return persist(); }
+export function savePayment(p) { upsert(state.payments, p, true); return persist(); }
 export function saveSettings(s) { Object.assign(state.settings, s); return persist(); }
 
 // ---------- Categorías ----------
@@ -130,6 +138,7 @@ export function deleteAccount(id) {
 export function saveTx(tx) {
   const item = { ...tx, id: tx.id || uid(), ts: tx.ts || Date.now() };
   const i = state.txs.findIndex((x) => x.id === item.id);
+  if (i < 0 && !item.time) item.time = nowTime();
   if (i >= 0) state.txs[i] = item; else state.txs.push(item);
   return persist().then(() => item);
 }
@@ -194,8 +203,8 @@ export async function importBatch({ txs = [], expenses = [], categories = [], la
   for (const c of missing(state.categories, categories)) state.categories = insertCategory(state.categories, c);
   state.labels = [...state.labels, ...missing(state.labels, labels)].sort((a, b) => a.localeCompare(b, 'es'));
   const now = Date.now();
-  for (const t of txs) state.txs.push({ ...t, id: uid(), ts: t.ts || now });
-  for (const e of expenses) state.expenses.push({ ...e, id: uid(), ts: e.ts || now });
+  for (const t of txs) state.txs.push({ ...t, id: uid(), ts: t.ts || now, time: t.time || timeOf(t.ts || now) });
+  for (const e of expenses) state.expenses.push({ ...e, id: uid(), ts: e.ts || now, time: e.time || timeOf(e.ts || now) });
   await persist();
 }
 
@@ -232,9 +241,9 @@ export async function confirmRecurring(id, date, amount) {
   const cents = amount ?? rule.amount;
   const now = Date.now();
   if (rule.cardId) {
-    state.expenses.push({ id: uid(), ts: now, cardId: rule.cardId, date, amount: cents, category: rule.category, desc: rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}) });
+    state.expenses.push({ id: uid(), ts: now, time: nowTime(), cardId: rule.cardId, date, amount: cents, category: rule.category, desc: rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}) });
   } else {
-    state.txs.push({ id: uid(), ts: now, type: rule.type, accountId: rule.accountId, amount: cents, date, category: rule.category, payee: rule.payee || rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}), ...(rule.note ? { note: rule.note } : {}) });
+    state.txs.push({ id: uid(), ts: now, time: nowTime(), type: rule.type, accountId: rule.accountId, amount: cents, date, category: rule.category, payee: rule.payee || rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}), ...(rule.note ? { note: rule.note } : {}) });
   }
   markDone(rule, date);
   await persist();
