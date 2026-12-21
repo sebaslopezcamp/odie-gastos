@@ -1207,8 +1207,8 @@ function viewMovForm({ id, q }) {
     labels: [...(src?.labels || [])],
     payee: src?.payee || '',
     note: src?.note || '',
-    date: ex?.date || today(),
-    time: ex ? ex.time || '' : nowTimeStr(),
+    date: src?.date || today(),
+    time: src ? src.time || '' : nowTimeStr(),
   };
   const editing = !!ex;
 
@@ -1334,7 +1334,8 @@ function viewMovForm({ id, q }) {
           }
           await S.saveTx(tx);
           toast(editing ? 'Cambios guardados' : 'Movimiento guardado', true);
-          back();
+          // Un duplicado vuelve a la lista de donde se abrió el original (se salta la pantalla de edición)
+          if (dupSrc && navStack.length >= 3) back(2); else back();
         });
 
         box.querySelector('#dup')?.addEventListener('click', () => { location.hash = `#/mov-nuevo?dup=${ex.id}`; });
