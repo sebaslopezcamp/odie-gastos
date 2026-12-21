@@ -113,7 +113,11 @@ function bindTimeField(scope) {
   i.addEventListener('change', () => { t.textContent = i.value || 'Sin hora'; t.classList.toggle('empty', !i.value); });
 }
 
-const whenText = (d) => B.fmtDate(d, { weekday: true, year: true });
+const whenText = (d) => {
+  const [y, m, dd] = d.split('-').map(Number);
+  const wd = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][new Date(y, m - 1, dd).getDay()];
+  return `${wd} ${dayHead(d)}`;
+};
 
 /** Fecha y hora en un solo campo: al tocarlo abre el calendario del teléfono con la hora abajo. */
 function whenFieldHtml(date, time) {
