@@ -353,7 +353,7 @@ function viewHome() {
       </a>`);
     }
     credit = `<h2>Pagos de tarjetas</h2>
-      ${pend.length ? '' : `<div class="banner ok">${icon('check')}<span>No tienes pagos pendientes de tarjetas</span></div>`}
+      ${pend.length ? '' : `<div class="banner ok" style="margin-bottom:.9rem">${icon('check')}<span>No tienes pagos pendientes de tarjetas</span></div>`}
       <div class="carousel" id="carousel">${slides.map((h) => `<div class="slide">${h}</div>`).join('')}</div>
       ${slides.length > 1 ? `<div class="dots" id="dots" aria-hidden="true">${slides.map((_, i) => `<span class="${i === 0 ? 'on' : ''}"></span>`).join('')}</div>
       <p class="center small muted" style="margin-top:.2rem">Desliza para ver tus otras tarjetas</p>` : ''}`;
@@ -527,7 +527,7 @@ function viewReports() {
   }).join('');
   const chart = `<div class="panel"><b>Últimos 12 meses</b>
       <svg viewBox="0 0 ${W} ${H + 20}" width="100%" role="img" aria-label="Gastos e ingresos por mes">${bars}</svg>
-      <div class="small muted"><span style="color:var(--danger)">■</span> Gastos &nbsp; <span style="color:var(--ok-solid)">■</span> Ingresos</div></div>`;
+      <div class="small muted"><span style="color:var(--danger)">■</span> Gastos &nbsp; <span style="color:var(--ok-solid)">■</span> Ingresos${kind === 'mes' ? ' &nbsp; <span style="color:var(--warn)">■</span> Gastos del mes que estás viendo' : ''}</div></div>`;
 
   // Rendimientos
   const yAccs = d.accounts.filter((a) => a.type === 'yield');
