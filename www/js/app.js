@@ -212,6 +212,28 @@ function badgeFor(item, isCard = false, sm = false) {
   return `<span class="ibadge ${sm ? 'sm' : ''}" style="background:${esc(item.color)}">${icon(isCard ? cardIcon(item) : acctIcon(item))}</span>`;
 }
 /** Selector de ícono (cuadrícula). */
+const customSwatch = (color) => {
+  const custom = !COLORS.includes(color);
+  return `<label class="swatch custom" data-custom aria-pressed="${custom}" style="${custom ? `background:${esc(color)}` : ''}" aria-label="Color personalizado">
+    <input type="color" value="${custom ? esc(color) : '#888888'}" data-colorpick>${custom ? '' : icon('plus')}</label>`;
+};
+/** Conecta los colores de la paleta y el color libre. */
+function bindColors(root, st) {
+  const all = () => root.querySelectorAll('[data-color],[data-custom]');
+  root.querySelectorAll('[data-color]').forEach((b) => b.addEventListener('click', () => {
+    st.color = b.dataset.color;
+    all().forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+  const pick = root.querySelector('[data-colorpick]');
+  pick.addEventListener('input', () => {
+    st.color = pick.value;
+    const lab = pick.closest('[data-custom]');
+    lab.style.background = pick.value;
+    lab.querySelector('svg')?.remove();
+    all().forEach((x) => x.setAttribute('aria-pressed', String(x === lab)));
+  });
+}
+
 function iconPickerHtml(selected) {
   return `<div class="field"><span class="label">Ícono</span><div class="icon-grid" id="icon-grid">${PICKER_ICONS.map((n) =>
     `<button type="button" class="icon-pick" data-icon="${n}" aria-pressed="${n === selected}" aria-label="${n}">${icon('bi:' + n)}</button>`).join('')}</div></div>`;
@@ -287,6 +309,14 @@ function needsBackup() {
 
 const centsToText = (c) => (c / 100).toFixed(2).replace(/\.00$/, '');
 
+/** Rojo si es gasto, verde si es ingreso o rendimiento, blanco si es transferencia o pago de tarjeta. */
+function amountTone(m, signed) {
+  if (m.type === 'expense') return 'neg';
+  if (m.type === 'income' || m.type === 'yield') return 'pos';
+  if (m.type === 'adjust') return signed > 0 ? 'pos' : 'neg';
+  return '';
+}
+
 function movRow(m, accountId = null) {
   const signed = accountId ? L.signedFor(m, accountId) : m.signed;
   const sign = signed > 0 ? '+' : signed < 0 ? '−' : '';
@@ -295,7 +325,7 @@ function movRow(m, accountId = null) {
   const meta = [esc(m.sub), m.category ? esc(m.category) : ''].filter(Boolean).join(' · ');
   return `<a class="list-item" href="${m.href}">
     <div class="grow"><div><b>${esc(m.title)}</b></div><div class="small muted">${meta}</div>${tags ? `<div style="margin-top:.2rem">${tags}</div>` : ''}</div>
-    <div class="amount ${signed > 0 ? 'pos' : ''}">${sign}${B.fmtMoney(shown)}</div>
+    <div class="amount ${amountTone(m, signed)}">${sign}${B.fmtMoney(shown)}</div>
   </a>`;
 }
 
@@ -620,7 +650,7 @@ function viewAccounts() {
     return `<a class="panel" href="#/cuenta/${a.id}"><div class="row">
       ${badgeFor(a)}
       <div class="grow">
-        <div class="row between"><b style="font-size:1.15rem">${esc(a.name)}</b><b class="${bal < 0 ? 'neg-text' : ''}">${B.fmtMoney(bal)}</b></div>
+        <div class="row between"><b style="font-size:1.15rem">${esc(a.name)}</b><b class="nowrap ${bal < 0 ? 'neg-text' : ''}">${B.fmtMoney(bal)}</b></div>
         <div class="small muted">${L.ACCOUNT_TYPES[a.type] || ''}${extra}</div>
       </div></div></a>`;
   }).join('');
@@ -689,7 +719,7 @@ function viewAccountForm(id) {
           <div class="hint" id="type-hint"></div></div>
         ${iconPickerHtml(st.icon || DEF_ICON[st.type])}
         <div class="field"><span class="label">Color</span>
-          <div class="swatches">${COLORS.map((c) => `<button type="button" class="swatch" data-color="${c}" style="background:${c}" aria-pressed="${c === st.color}" aria-label="Color"></button>`).join('')}</div>
+          <div class="swatches">${COLORS.map((c) => `<button type="button" class="swatch" data-color="${c}" style="background:${c}" aria-pressed="${c === st.color}" aria-label="Color"></button>`).join('')}${customSwatch(st.color)}</div>
         </div>
         <label class="field" id="f-open"><span class="label">Saldo con el que empieza</span>
           <div class="money-input"><span>$</span><input type="text" inputmode="decimal" name="opening" placeholder="0.00" value="${esc(existing ? centsToText(existing.opening || 0) : '')}" autocomplete="off"></div>
@@ -721,10 +751,7 @@ function viewAccountForm(id) {
         root.querySelectorAll('[data-type]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
         showHint();
       }));
-      root.querySelectorAll('[data-color]').forEach((b) => b.addEventListener('click', () => {
-        st.color = b.dataset.color;
-        root.querySelectorAll('[data-color]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      }));
+      bindColors(root, st);
       root.querySelector('#arch')?.addEventListener('click', (e) => {
         st.archived = !st.archived;
         e.currentTarget.setAttribute('aria-pressed', String(st.archived));
@@ -1373,7 +1400,7 @@ function viewCardForm(id) {
 
         ${iconPickerHtml(st.icon || 'credit-card')}
         <div class="field"><span class="label">Color</span>
-          <div class="swatches">${COLORS.map((c) => `<button type="button" class="swatch" data-color="${c}" style="background:${c}" aria-pressed="${c === st.color}" aria-label="Color"></button>`).join('')}</div>
+          <div class="swatches">${COLORS.map((c) => `<button type="button" class="swatch" data-color="${c}" style="background:${c}" aria-pressed="${c === st.color}" aria-label="Color"></button>`).join('')}${customSwatch(st.color)}</div>
         </div>
 
         ${dayField('cutoffDay', 'Día de corte', existing?.cutoffDay || 1)}
@@ -1396,10 +1423,7 @@ function viewCardForm(id) {
       };
       root.querySelectorAll('[data-bank]').forEach((b) => b.addEventListener('click', () => { f.name.value = b.dataset.bank; root.querySelector('#f-name').classList.remove('error'); }));
       bindIconPicker(root, (n) => { st.icon = n; });
-      root.querySelectorAll('[data-color]').forEach((b) => b.addEventListener('click', () => {
-        st.color = b.dataset.color;
-        root.querySelectorAll('[data-color]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      }));
+      bindColors(root, st);
       root.querySelectorAll('[data-dayfield]').forEach((btn) => btn.addEventListener('click', () => {
         const input = f[btn.dataset.dayfield];
         openDayPicker({
@@ -1669,7 +1693,7 @@ function pendingFixedHtml(d, t) {
   if (!items.length) return '';
   return `<h2>Por confirmar</h2>${items.map(({ rule, date }) => `<div class="panel stack">
       <div class="row between"><div><b>${esc(rule.name)}</b><div class="small muted">${dayHead(date)} · ${esc(recurTarget(rule).name)}</div></div>
-        <b class="${rule.type === 'income' ? 'pos-text' : ''}">${rule.type === 'income' ? '+' : '−'}${B.fmtMoney(rule.amount)}</b></div>
+        <b class="nowrap ${rule.type === 'income' ? 'pos-text' : 'neg-text'}">${rule.type === 'income' ? '+' : '−'}${B.fmtMoney(rule.amount)}</b></div>
       <div class="btn-row">
         <button class="btn" data-fx="ok" data-rid="${rule.id}" data-date="${date}">Confirmar</button>
         <button class="btn secondary" data-fx="amt" data-rid="${rule.id}" data-date="${date}">Otro monto</button>
@@ -1707,7 +1731,7 @@ function viewFixed() {
     return `<a class="list-item" href="#/fijo/${r.id}/editar">
       <div class="grow"><b>${esc(r.name)}</b><div class="small muted">${esc(freqText(r))} · ${esc(tg.name)}${tg.ok ? '' : ' (no disponible)'}</div>
         <div class="small muted">${next ? `Próximo: ${dayHead(next)}` : 'Terminado'}</div></div>
-      <div class="amount ${r.type === 'income' ? 'pos' : ''}">${r.type === 'income' ? '+' : '−'}${B.fmtMoney(r.amount)}</div></a>`;
+      <div class="amount ${r.type === 'income' ? 'pos' : 'neg'}">${r.type === 'income' ? '+' : '−'}${B.fmtMoney(r.amount)}</div></a>`;
   }).join('');
   return {
     html: `${topbar('Gastos fijos')}

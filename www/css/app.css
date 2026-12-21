@@ -495,6 +495,7 @@ body.has-tabbar #app { padding-bottom: calc(var(--safe-bottom) + 6.5rem); }
 .date-head { margin: 1.1rem 0 .4rem; color: var(--ink-2); font-weight: 700; font-size: .9rem; }
 .date-head::first-letter { text-transform: uppercase; }
 .list-item .amount.pos { color: var(--ok); }
+.list-item .amount.neg { color: var(--danger); }
 .tag {
   display: inline-block; font-size: .72rem; padding: .05rem .55rem; border-radius: 999px; margin: 0 .25rem .15rem 0;
   background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line);
@@ -543,3 +544,8 @@ select { width: 100%; }
 .icon-pick { aspect-ratio: 1; border: 2px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 14px; display: grid; place-items: center; padding: 0; }
 .icon-pick svg { width: 1.3rem; height: 1.3rem; }
 .icon-pick[aria-pressed=true] { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-text); }
+
+.nowrap { flex: none; white-space: nowrap; }
+.swatch.custom { position: relative; display: grid; place-items: center; overflow: hidden; color: var(--ink-2); background: conic-gradient(#e5484d, #f5a524, #3dd68c, #3b9eff, #a78bfa, #e5484d); }
+.swatch.custom svg { width: 1.2rem; height: 1.2rem; color: #fff; filter: drop-shadow(0 0 2px rgba(0,0,0,.6)); }
+.swatch.custom input[type=color] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; }
