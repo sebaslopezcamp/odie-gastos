@@ -143,7 +143,7 @@ function bindWhenField(scope) {
 
 
 /** Convierte un grupo de pills (.choices) en un desplegable que muestra la opción elegida con su icono. */
-function dropdownize(choices, placeholder) {
+function dropdownize(choices, placeholder, { multi = false } = {}) {
   if (!choices || choices.dataset.dd) return;
   choices.dataset.dd = '1';
   const wrap = document.createElement('div');
@@ -155,9 +155,15 @@ function dropdownize(choices, placeholder) {
   trigger.setAttribute('aria-haspopup', 'listbox');
   choices.classList.add('dd-list');
   wrap.append(trigger, choices);
+  if (multi) choices.classList.add('multi');
   const refresh = () => {
+    if (multi) {
+      const names = [...choices.querySelectorAll('.choice[aria-pressed=true]:not(.add)')].map((b) => b.textContent.trim());
+      trigger.innerHTML = `<span class="dd-value ${names.length ? '' : 'ph'}">${esc(names.length ? names.join(', ') : placeholder)}</span>${icon('chevron-down')}`;
+      return;
+    }
     const sel = choices.querySelector('.choice[aria-pressed=true]');
-    trigger.innerHTML = `<span class="dd-value ${sel ? '' : 'empty'}">${sel ? sel.innerHTML : esc(placeholder)}</span>${icon('chevron-down')}`;
+    trigger.innerHTML = `<span class="dd-value ${sel ? '' : 'ph'}">${sel ? sel.innerHTML : esc(placeholder)}</span>${icon('chevron-down')}`;
   };
   const close = () => { wrap.classList.remove('open'); trigger.setAttribute('aria-expanded', 'false'); };
   trigger.addEventListener('click', () => {
@@ -167,11 +173,17 @@ function dropdownize(choices, placeholder) {
     trigger.setAttribute('aria-expanded', String(open));
   });
   // Corre después de los manejadores de cada opción, que ya actualizaron aria-pressed
-  choices.addEventListener('click', (e) => { if (e.target.closest('.choice')) { refresh(); close(); } });
+  choices.addEventListener('click', (e) => {
+    const b = e.target.closest('.choice');
+    if (!b) return;
+    refresh();
+    if (!multi || b.classList.contains('add')) close();
+  });
   document.addEventListener('click', (e) => { if (!wrap.isConnected) return; if (!wrap.contains(e.target)) close(); });
   refresh();
 }
-const dropdowns = (scope, pairs) => pairs.forEach(([sel, ph]) => dropdownize(scope.querySelector(sel), ph));
+const dropdowns = (scope, pairs) => pairs.forEach(([sel, ph, opts]) => dropdownize(scope.querySelector(sel), ph, opts));
+const sortedLabels = (list) => [...list].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
 
 function dateFieldHtml(value) {
   const text = value ? B.fmtDate(value, { weekday: true, year: true }) : 'Elige una fecha';
@@ -843,7 +855,7 @@ function viewAccountForm(id) {
         cash: 'Billetes y monedas que traes contigo.',
         debit: 'Cuenta de banco con tarjeta de débito o transferencias.',
         vouchers: 'Tarjeta de vales de despensa.',
-        yield: 'Cuenta que va generando rendimientos (por ejemplo cajitas). Podrás anotar sus rendimientos aparte.',
+        yield: 'Cuenta que va generando rendimientos (por ejemplo cajitas). Sus rendimientos se anotan desde “Ajustar saldo”.',
       };
       const showHint = () => { root.querySelector('#type-hint').textContent = hints[st.type] || ''; };
       showHint();
@@ -935,8 +947,16 @@ function viewAccount(id) {
           ok: 'Sí, ajustar',
         });
         if (!ok) return;
-        await S.adjustBalance(id, real, today());
-        toast('Saldo ajustado', true);
+        let asYield = false;
+        if (acc.type === 'yield' && diff > 0) {
+          asYield = await confirmModal({
+            title: '¿Es rendimiento ganado?',
+            text: `Si la diferencia de +${B.fmtMoney(diff)} son intereses que te pagó la cuenta, se anotará como rendimiento y contará en tus reportes. Si solo es una corrección de saldo, anótalo como ajuste.`,
+            ok: 'Sí, es rendimiento', cancel: 'No, solo ajuste',
+          });
+        }
+        await S.adjustBalance(id, real, today(), asYield);
+        toast(asYield ? 'Rendimiento anotado' : 'Saldo ajustado', true);
         render();
       });
     },
@@ -974,7 +994,9 @@ function viewMovForm({ id, q }) {
     };
   }
 
-  const TYPES = [['expense', 'Gasto'], ['income', 'Ingreso'], ['transfer', 'Transferencia'], ['yield', 'Rendimiento']];
+  const ALL_TYPES = [['expense', 'Gasto'], ['income', 'Ingreso'], ['transfer', 'Transferencia'], ['yield', 'Rendimiento']];
+  // “Rendimiento” ya no se ofrece al crear: se registra desde “Ajustar saldo” de la cuenta. Solo aparece al editar uno que ya existe.
+  const TYPES = ALL_TYPES.filter(([k]) => k !== 'yield' || ex?.type === 'yield');
   const qType = q?.get('type');
   const st = {
     type: ex?.type || (TYPES.some(([k]) => k === qType) ? qType : 'expense'),
@@ -1013,6 +1035,10 @@ function viewMovForm({ id, q }) {
         const t = st.type;
         const spends = t === 'expense' || t === 'income';
         const cats = st.category && !d.categories.includes(st.category) ? [...d.categories, st.category] : d.categories;
+        const dateBlock = `<div class="field" id="f-date"><span class="label">¿Cuándo?</span>
+            ${whenFieldHtml(st.date, st.time)}
+            <div class="err">Elige una fecha</div>
+          </div>`;
         const accLabel = t === 'transfer' ? '¿De qué cuenta sale?' : t === 'income' ? '¿A qué cuenta entró?' : t === 'yield' ? '¿En qué cuenta se generó?' : '¿De qué cuenta salió?';
         box.innerHTML = `<form id="f" novalidate>
           <div class="field"><div class="choices">${TYPES.map(([k, v]) => `<button type="button" class="choice" data-mtype="${k}" aria-pressed="${k === t}">${v}</button>`).join('')}</div></div>
@@ -1028,21 +1054,18 @@ function viewMovForm({ id, q }) {
 
           ${spends ? `<label class="field" id="f-cat"><span class="label">Categoría</span>
             <select name="category"><option value="">Elige una categoría</option>${cats.map((c) => `<option value="${esc(c)}" ${c === st.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-            <div class="err">Elige una categoría</div></label>
+            <div class="err">Elige una categoría</div></label>` : ''}
 
-          <div class="field"><span class="label">Etiquetas <span class="muted small">(opcional)</span></span>
-            <div class="choices">${d.labels.map((l) => `<button type="button" class="choice" data-label="${esc(l)}" aria-pressed="${st.labels.includes(l)}">${esc(l)}</button>`).join('')}<button type="button" class="choice add" id="label-new">${icon('plus')} Nueva</button></div></div>
+          ${dateBlock}
+
+          ${spends ? `<div class="field" id="f-labels"><span class="label">Etiquetas <span class="muted small">(opcional)</span></span>
+            <div class="choices">${sortedLabels(d.labels).map((l) => `<button type="button" class="choice" data-label="${esc(l)}" aria-pressed="${st.labels.includes(l)}">${esc(l)}</button>`).join('')}<button type="button" class="choice add" id="label-new">${icon('plus')} Nueva</button></div></div>
 
           <label class="field"><span class="label">${t === 'income' ? '¿De quién? ' : '¿Dónde? '}<span class="muted small">(opcional)</span></span>
             <input type="text" name="payee" value="${esc(st.payee)}" placeholder="${t === 'income' ? 'Ej. Empresa, cliente' : 'Ej. Costco, gasolinera'}" autocomplete="off"></label>` : ''}
 
           <label class="field"><span class="label">Nota <span class="muted small">(opcional)</span></span>
             <input type="text" name="note" value="${esc(st.note)}" placeholder="Ej. Cuencos, regalo" autocomplete="off"></label>
-
-          <div class="field" id="f-date"><span class="label">¿Cuándo?</span>
-            ${whenFieldHtml(st.date, st.time)}
-            <div class="err">Elige una fecha</div>
-          </div>
 
           <div class="section-actions">
             <button class="btn" type="submit">Guardar</button>
@@ -1083,7 +1106,7 @@ function viewMovForm({ id, q }) {
         });
         f.category?.addEventListener('change', () => box.querySelector('#f-cat').classList.remove('error'));
         bindWhenField(box);
-        dropdowns(box, [['#f-acc .choices', 'Elige una cuenta'], ['#f-to .choices', 'Elige una cuenta']]);
+        dropdowns(box, [['#f-acc .choices', 'Elige una cuenta'], ['#f-to .choices', 'Elige una cuenta'], ['#f-labels .choices', 'Sin etiquetas', { multi: true }]]);
         formatAllMoney(box);
         f.amount.addEventListener('input', () => box.querySelector('#f-amount').classList.remove('error'));
         if (!editing && !st.amount) setTimeout(() => f.amount.focus(), 150);
@@ -1866,7 +1889,7 @@ function viewFixedForm(id) {
           <label class="field" id="f-amount"><span class="label">Monto</span><div class="money-input"><span>$</span><input type="text" inputmode="decimal" name="amount" placeholder="0.00" value="${esc(v.amount)}" autocomplete="off"></div><div class="hint">Si cambia de un mes a otro, lo ajustas al confirmar.</div><div class="err">Escribe una cantidad válida</div></label>
           <div class="field" id="f-acc"><span class="label">${income ? '¿A qué cuenta llega?' : '¿De qué cuenta sale?'}</span><div class="choices">${chips}</div><div class="err">Elige una cuenta</div></div>
           <label class="field" id="f-cat"><span class="label">Categoría</span><select name="category"><option value="">Elige una categoría</option>${cats.map((c) => `<option value="${esc(c)}" ${c === st.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><div class="err">Elige una categoría</div></label>
-          <div class="field"><span class="label">Etiquetas <span class="muted small">(opcional)</span></span><div class="choices">${d.labels.map((l) => `<button type="button" class="choice" data-label="${esc(l)}" aria-pressed="${st.labels.includes(l)}">${esc(l)}</button>`).join('') || '<span class="muted small">No tienes etiquetas todavía.</span>'}</div></div>
+          <div class="field" id="f-labels"><span class="label">Etiquetas <span class="muted small">(opcional)</span></span><div class="choices">${sortedLabels(d.labels).map((l) => `<button type="button" class="choice" data-label="${esc(l)}" aria-pressed="${st.labels.includes(l)}">${esc(l)}</button>`).join('') || '<span class="muted small">No tienes etiquetas todavía.</span>'}</div></div>
           <label class="field"><span class="label">¿Cada cuándo?</span><select name="freq">${Object.entries(R.FREQS).map(([k, l]) => `<option value="${k}" ${k === st.freq ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           ${st.freq === 'twice' ? `<div class="row" style="gap:.5rem"><label class="field grow"><span class="label">Primer día</span><input type="text" inputmode="numeric" name="day" maxlength="2" value="${esc(v.day || 15)}"></label>
             <label class="field grow"><span class="label">Segundo día</span><input type="text" inputmode="numeric" name="day2" maxlength="2" value="${esc(v.day2 || 30)}"></label></div>
@@ -1896,7 +1919,7 @@ function viewFixedForm(id) {
           b.setAttribute('aria-pressed', String(st.labels.includes(l)));
         }));
         bindDateField(box);
-        dropdowns(box, [['#f-acc .choices', 'Elige una cuenta']]);
+        dropdowns(box, [['#f-acc .choices', 'Elige una cuenta'], ['#f-labels .choices', 'Sin etiquetas', { multi: true }]]);
         f.addEventListener('submit', async (e) => {
           e.preventDefault();
           const k = snap();

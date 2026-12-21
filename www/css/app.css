@@ -560,7 +560,7 @@ select { width: 100%; }
 .dd { position: relative; }
 .dd-trigger { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 3.4rem; padding: .5rem .9rem; background: var(--surface); border: 2px solid var(--line, #3a3836); border-radius: 16px; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .dd-trigger .dd-value { display: flex; align-items: center; gap: .6rem; min-width: 0; }
-.dd-trigger .dd-value.empty { color: var(--muted, #9a968e); font-weight: 500; }
+.dd-trigger .dd-value.ph { color: var(--muted, #9a968e); font-weight: 500; }
 .dd-trigger > svg { width: 1rem; height: 1rem; flex: none; transition: transform .15s; }
 .dd.open .dd-trigger { border-color: var(--primary); }
 .dd.open .dd-trigger > svg { transform: rotate(180deg); }
@@ -571,3 +571,5 @@ select { width: 100%; }
 .dd-list .choice { text-align: left; gap: .65rem; }
 .dd-list .choice .muted { margin-left: .1rem; }
 .dd-trigger .dd-value .muted { font-weight: 500; }
+.dd-list.multi .choice[aria-pressed=true]::after { content: '✓'; margin-left: auto; font-weight: 800; color: var(--primary-text); }
+.dd-trigger .dd-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -145,10 +145,12 @@ export function saveTx(tx) {
 export function deleteTx(id) { state.txs = state.txs.filter((t) => t.id !== id); return persist(); }
 
 /** Ajusta el saldo de una cuenta a lo que dice el banco. Devuelve el movimiento creado, o null si ya cuadraba. */
-export async function adjustBalance(accountId, realCents, dateISO) {
+export async function adjustBalance(accountId, realCents, dateISO, asYield = false) {
   const acc = getAccount(accountId);
   const adj = adjustmentFor(acc, state, realCents, dateISO);
   if (!adj) return null;
+  // En una cuenta con rendimiento, un aumento puede ser interés ganado: se guarda como rendimiento
+  if (asYield && adj.amount > 0) { adj.type = 'yield'; adj.note = 'Rendimiento'; }
   return saveTx(adj);
 }
 
