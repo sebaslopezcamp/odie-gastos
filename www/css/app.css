@@ -611,3 +611,8 @@ button { color: inherit; }
 .mov-row .amt-col { text-align: right; flex: none; margin-left: auto; }
 .mov-row .amt-col .small { margin-top: .1rem; }
 .mov-detail { overflow-wrap: anywhere; }
+
+/* El encabezado queda siempre a la vista: se pega debajo de la barra de estado de iOS y tapa lo que pasa por detrás */
+.topbar { top: var(--safe-top); }
+.topbar::before { content: ''; position: absolute; left: -1rem; right: -1rem; bottom: 100%; height: calc(var(--safe-top) + 1rem); background: var(--bg); }
+.mov-row { padding-left: .6rem; padding-right: .9rem; }
