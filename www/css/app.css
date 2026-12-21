@@ -668,3 +668,4 @@ body.privacy #app, body.privacy #tabbar, body.privacy #modal-root { visibility: 
   background: var(--primary); color: #1a0f0b; display: grid; place-items: center; box-shadow: 0 6px 18px rgba(0,0,0,.5); }
 .fab-add svg { width: 1.7rem; height: 1.7rem; stroke-width: 2.2; }
 .fab-add:active { transform: scale(.95); }
+.acc-sticky::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 1.5rem; background: var(--bg); }
