@@ -178,6 +178,17 @@ export async function saveAccount(acc) {
   return item;
 }
 
+/** Sube (-1) o baja (+1) una cuenta en el orden en que se muestran (entre las que no están archivadas). */
+export function moveAccount(id, dir) {
+  const act = state.accounts.filter((a) => !a.archived);
+  const i = act.findIndex((a) => a.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= act.length) return Promise.resolve();
+  const x = state.accounts.indexOf(act[i]), y = state.accounts.indexOf(act[j]);
+  [state.accounts[x], state.accounts[y]] = [state.accounts[y], state.accounts[x]];
+  return persist();
+}
+
 /** Borra la cuenta y los movimientos que la tocan; los pagos de tarjeta hechos desde ella se quedan sin cuenta de origen. */
 export function deleteAccount(id) {
   state.accounts = state.accounts.filter((a) => a.id !== id);

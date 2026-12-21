@@ -946,12 +946,23 @@ function viewReports() {
   };
 }
 
+let reorderMode = false;
 function viewAccounts() {
   const d = data();
   const t = today();
-  const accs = d.accounts.filter((a) => !a.archived).map((a) => {
+  const active = d.accounts.filter((a) => !a.archived);
+  if (active.length < 2) reorderMode = false;
+  const accs = active.map((a, idx) => {
     const bal = L.accountBalance(a, d);
     const extra = a.type === 'yield' ? ` · rendimientos ${B.fmtMoney(L.yieldTotal(a, d))}` : '';
+    if (reorderMode) {
+      return `<div class="panel"><div class="row">
+        ${badgeFor(a)}
+        <div class="grow"><b style="font-size:1.1rem">${esc(a.name)}</b><div class="small muted">${L.ACCOUNT_TYPES[a.type] || ''}</div></div>
+        <button type="button" class="icon-btn mv up" data-mv="-1" data-id="${a.id}" ${idx === 0 ? 'disabled' : ''} aria-label="Subir ${esc(a.name)}">${icon('chevD')}</button>
+        <button type="button" class="icon-btn mv" data-mv="1" data-id="${a.id}" ${idx === active.length - 1 ? 'disabled' : ''} aria-label="Bajar ${esc(a.name)}">${icon('chevD')}</button>
+      </div></div>`;
+    }
     return `<a class="panel" href="#/cuenta/${a.id}"><div class="row">
       ${badgeFor(a)}
       <div class="grow">
@@ -991,7 +1002,8 @@ function viewAccounts() {
     tab: 'cuentas',
     html: `${topbar('Cuentas', { backBtn: false })}
       ${accs || cards ? '' : `<div class="panel empty"><div class="ic-big">${icon('wallet')}</div><p>Todavía no tienes cuentas.</p></div>`}
-      ${accs ? `<div class="panel" style="background:transparent;box-shadow:none;padding:0 .2rem"><span class="small muted">Saldo total</span><div class="balance-total">${B.fmtMoney(L.totalBalance(d))}</div></div>${accs}` : ''}
+      ${accs ? `<div class="panel" style="background:transparent;box-shadow:none;padding:0 .2rem"><span class="small muted">${reorderMode ? 'Usa las flechas para cambiar el orden' : 'Saldo total'}</span>${reorderMode ? '' : `<div class="balance-total">${B.fmtMoney(L.totalBalance(d))}</div>`}</div>${accs}` : ''}
+      ${active.length > 1 ? `<button type="button" class="btn ${reorderMode ? '' : 'ghost'}" id="reorder">${reorderMode ? 'Listo' : 'Ordenar cuentas'}</button>` : ''}
       ${cards ? `<h2>Tarjetas de crédito</h2>${cards}` : ''}
       ${archivedAccs ? `<h2>Archivadas</h2><div class="panel tight">${archivedAccs}</div>` : ''}
       <div class="section-actions">
@@ -999,6 +1011,13 @@ function viewAccounts() {
         <a class="btn secondary" href="#/tarjeta-nueva">${icon('card')} Nueva tarjeta de crédito</a>
         ${d.cards.length ? `<a class="btn ghost" href="#/msi">${icon('calendar')} Compras a meses sin intereses</a>` : ''}
       </div>`,
+    mount(root) {
+      root.querySelector('#reorder')?.addEventListener('click', () => { reorderMode = !reorderMode; render(); });
+      root.querySelectorAll('[data-mv]').forEach((b) => b.addEventListener('click', async () => {
+        await S.moveAccount(b.dataset.id, Number(b.dataset.mv));
+        render();
+      }));
+    },
   };
 }
 

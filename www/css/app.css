@@ -654,3 +654,8 @@ body.is-locked #app, body.is-locked #tabbar, body.is-locked #modal-root,
 body.privacy #app, body.privacy #tabbar, body.privacy #modal-root { visibility: hidden; }
 .lock-pad button { width: 4.2rem; height: 4.2rem; padding: 0; justify-self: center; display: grid; place-items: center; }
 .lock-box h2 { color: var(--ink); font-size: 1.3rem; }
+
+/* Ordenar cuentas */
+.icon-btn.mv { width: 2.4rem; height: 2.4rem; flex: none; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); box-shadow: none; }
+.icon-btn.mv.up svg { transform: rotate(180deg); }
+#reorder { margin-top: .8rem; }
