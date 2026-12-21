@@ -1166,6 +1166,7 @@ function viewAccount(id) {
 function viewMovForm({ id, q }) {
   const d = data();
   const ex = id ? S.getTx(id) : null;
+  const dupSrc = !id && q?.get('dup') ? S.getTx(q.get('dup')) : null; // “Duplicar”: formulario nuevo con los datos de otro movimiento
   if (id && !ex) return notFound();
   if (!d.accounts.length) {
     return {
@@ -1194,24 +1195,25 @@ function viewMovForm({ id, q }) {
 
   const ALL_TYPES = [['expense', 'Gasto'], ['income', 'Ingreso'], ['transfer', 'Transferencia'], ['yield', 'Rendimiento']];
   // “Rendimiento” ya no se ofrece al crear: se registra desde “Ajustar saldo” de la cuenta. Solo aparece al editar uno que ya existe.
-  const TYPES = ALL_TYPES.filter(([k]) => k !== 'yield' || ex?.type === 'yield');
+  const TYPES = ALL_TYPES.filter(([k]) => k !== 'yield' || (ex || dupSrc)?.type === 'yield');
   const qType = q?.get('type');
+  const src = ex || (dupSrc && dupSrc.type !== 'adjust' ? dupSrc : null);
   const st = {
-    type: ex?.type || (TYPES.some(([k]) => k === qType) ? qType : 'expense'),
-    accountId: ex?.accountId || q?.get('acc') || (d.accounts.length === 1 ? d.accounts[0].id : ''),
-    toAccountId: ex?.toAccountId || '',
-    amount: ex ? centsToText(ex.amount) : '',
-    category: ex?.category || '',
-    labels: [...(ex?.labels || [])],
-    payee: ex?.payee || '',
-    note: ex?.note || '',
+    type: src?.type || (TYPES.some(([k]) => k === qType) ? qType : 'expense'),
+    accountId: src?.accountId || q?.get('acc') || (d.accounts.length === 1 ? d.accounts[0].id : ''),
+    toAccountId: src?.toAccountId || '',
+    amount: src ? centsToText(src.amount) : '',
+    category: src?.category || '',
+    labels: [...(src?.labels || [])],
+    payee: src?.payee || '',
+    note: src?.note || '',
     date: ex?.date || today(),
     time: ex ? ex.time || '' : nowTimeStr(),
   };
   const editing = !!ex;
 
   return {
-    html: `${topbar(editing ? 'Editar movimiento' : 'Nuevo movimiento')}<div id="mf"></div>`,
+    html: `${topbar(editing ? 'Editar movimiento' : dupSrc ? 'Duplicar movimiento' : 'Nuevo movimiento')}<div id="mf"></div>`,
     mount(root) {
       const box = root.querySelector('#mf');
       const accChips = (attr, selected, withCards) => `<div class="choices">${d.accounts.filter((a) => !a.archived || a.id === selected).map((a) =>
@@ -1254,18 +1256,18 @@ function viewMovForm({ id, q }) {
 
           ${dateBlock}
 
-          ${spends ? `<div class="field" id="f-labels"><span class="label">Etiquetas <span class="muted small">(opcional)</span></span>
-            <div class="choices"><button type="button" class="choice none" data-label="" aria-pressed="${!st.labels.length}">Sin etiqueta</button>${sortedLabels(d.labels).map((l) => `<button type="button" class="choice" data-label="${esc(l)}" aria-pressed="${st.labels.includes(l)}">${esc(l)}</button>`).join('')}<button type="button" class="choice add" id="label-new">${icon('plus')} Nueva</button></div></div>
-
-          <label class="field"><span class="label">${t === 'income' ? '¿De quién? ' : '¿Dónde? '}<span class="muted small">(opcional)</span></span>
+          ${spends ? `<label class="field"><span class="label">${t === 'income' ? '¿De quién? ' : '¿Dónde? '}<span class="muted small">(opcional)</span></span>
             <input type="text" name="payee" value="${esc(st.payee)}" placeholder="${t === 'income' ? 'Ej. Empresa, cliente' : 'Ej. Costco, gasolinera'}" autocomplete="off"></label>` : ''}
 
           <label class="field"><span class="label">Nota <span class="muted small">(opcional)</span></span>
             <input type="text" name="note" value="${esc(st.note)}" placeholder="Ej. Cuencos, regalo" autocomplete="off"></label>
 
+          ${spends ? `<div class="field" id="f-labels"><span class="label">Etiquetas <span class="muted small">(opcional)</span></span>
+            <div class="choices"><button type="button" class="choice none" data-label="" aria-pressed="${!st.labels.length}">Sin etiqueta</button>${sortedLabels(d.labels).map((l) => `<button type="button" class="choice" data-label="${esc(l)}" aria-pressed="${st.labels.includes(l)}">${esc(l)}</button>`).join('')}<button type="button" class="choice add" id="label-new">${icon('plus')} Nueva</button></div></div> ` : ''}
+
           <div class="section-actions">
             <button class="btn" type="submit">Guardar</button>
-            ${editing ? '<button class="btn danger" type="button" id="del">Borrar</button>' : ''}
+            ${editing ? '<button class="btn secondary" type="button" id="dup">Duplicar</button><button class="btn danger" type="button" id="del">Borrar</button>' : ''}
           </div>
         </form>`;
         bind();
@@ -1335,6 +1337,7 @@ function viewMovForm({ id, q }) {
           back();
         });
 
+        box.querySelector('#dup')?.addEventListener('click', () => { location.hash = `#/mov-nuevo?dup=${ex.id}`; });
         box.querySelector('#del')?.addEventListener('click', async () => {
           if (await confirmModal({ title: '¿Borrar este movimiento?', text: 'No se puede deshacer.', ok: 'Sí, borrar', danger: true })) {
             await S.deleteTx(id); toast('Borrado'); back();
