@@ -573,3 +573,9 @@ select { width: 100%; }
 .dd-trigger .dd-value .muted { font-weight: 500; }
 .dd-list.multi .choice[aria-pressed=true]::after { content: '✓'; margin-left: auto; font-weight: 800; color: var(--primary-text); }
 .dd-trigger .dd-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Los botones no deben heredar el azul del sistema de iOS */
+button { color: inherit; }
+.icon-btn { color: var(--ink); }
+.list-item .icon-btn { color: var(--primary-text); background: var(--surface-2); box-shadow: none; border: 1px solid var(--line); }
+.list-item .icon-btn[data-remove] { color: var(--danger); }
