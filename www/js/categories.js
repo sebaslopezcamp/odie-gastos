@@ -49,7 +49,7 @@ export function applyRename(state, oldName, newName) {
   }
 }
 
-/** Cuántos gastos y compras a meses usan la categoría. */
+/** Cuántos movimientos a meses usan la categoría. */
 export function usage(state, name) {
   return [...state.expenses, ...state.msi, ...(state.txs || [])].filter((e) => e.category === name).length;
 }

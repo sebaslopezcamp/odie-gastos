@@ -167,6 +167,8 @@ function bindCatField(scope) {
 }
 
 /** Ventana para crear o editar una categoría: nombre e ícono. Devuelve { name, icon } o null si se cancela. */
+const sortedCats = (list) => [...list].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+
 function categoryModal({ title, name = '', iconName = 'tag', ok = 'Guardar', validate = () => '' }) {
   return new Promise((resolve) => {
     const root = document.getElementById('modal-root');
@@ -1211,7 +1213,7 @@ function viewMovForm({ id, q }) {
       const draw = () => {
         const t = st.type;
         const spends = t === 'expense' || t === 'income';
-        const cats = st.category && !d.categories.includes(st.category) ? [...d.categories, st.category] : d.categories;
+        const cats = sortedCats(st.category && !d.categories.includes(st.category) ? [...d.categories, st.category] : d.categories);
         const dateBlock = `<div class="field" id="f-date"><span class="label">¿Cuándo?</span>
             ${whenFieldHtml(st.date, st.time)}
             <div class="err">Elige una fecha</div>
@@ -1513,7 +1515,7 @@ function viewExpenseForm({ expenseId, msiId, cardId }) {
   const editing = !!existing;
   const title = editing ? (st.isMsi ? 'Compra a meses' : 'Editar gasto') : 'Anotar gasto';
 
-  const catList = existing?.category && !d.categories.includes(existing.category) ? [...d.categories, existing.category] : d.categories;
+  const catList = sortedCats(existing?.category && !d.categories.includes(existing.category) ? [...d.categories, existing.category] : d.categories);
   const catChip = (c, on) => `<button type="button" class="choice" data-cat="${esc(c)}" aria-pressed="${on}">${catBadge(c)}${esc(c)}</button>`;
   const cardsHtml = d.cards.map((c) => `<button type="button" class="choice" data-card="${c.id}" aria-pressed="${c.id === st.cardId}">
       ${badgeFor(c, true, true)}${esc(c.name)}</button>`).join('');
@@ -1820,9 +1822,9 @@ function viewCategories(kind = 'gastos') {
         intro: 'Sirven para agrupar movimientos de un mismo tema, como un viaje o un proyecto.', one: 'movimiento', none: 'Sin movimientos', empty: 'No hay etiquetas. Crea la primera.',
         keep: (n) => `Se quitará de los ${n} movimiento(s) que la usan; los movimientos no se borran.`, plain: 'No la usa ningún movimiento.' }
     : { title: 'Categorías de gastos', noun: 'categoría', list: d.categories, state: () => S.state.categories, usage: S.categoryUsage, add: S.addCategory, rename: S.renameCategory, remove: S.deleteCategory,
-    intro: 'Son las opciones que ves al anotar un gasto.', one: 'gasto', none: 'Sin gastos',
-    keep: (n) => `Los ${n} gasto(s) que la usan no se borran; conservan su categoría pero ya no saldrá como opción.`, plain: 'Ya no saldrá como opción al anotar un gasto.', empty: 'No hay categorías. Crea la primera.' };
-  const rows = (labels ? cfg.list : [...cfg.list].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }))).map((c) => {
+    intro: 'Son las opciones que ves al anotar un gasto.', one: 'movimiento', none: 'Sin movimientos',
+    keep: (n) => `Los ${n} movimiento(s) que la usan no se borran; conservan su categoría pero ya no saldrá como opción.`, plain: 'Ya no saldrá como opción al anotar un gasto.', empty: 'No hay categorías. Crea la primera.' };
+  const rows = (labels ? cfg.list : sortedCats(cfg.list)).map((c) => {
     const n = cfg.usage(c);
     return `<div class="list-item">
       ${labels ? '' : catBadge(c)}
@@ -2070,7 +2072,7 @@ function viewFixedForm(id) {
       const draw = (keep) => {
         const v = keep || { name: ex?.name || '', amount: ex ? (ex.amount / 100).toFixed(2).replace(/\.00$/, '') : '', start: ex?.start || today(), day: ex?.day || '', day2: ex?.day2 || '' };
         const income = st.type === 'income';
-        const cats = st.category && !d.categories.includes(st.category) ? [...d.categories, st.category] : d.categories;
+        const cats = sortedCats(st.category && !d.categories.includes(st.category) ? [...d.categories, st.category] : d.categories);
         const chips = d.accounts.filter((a) => !a.archived || a.id === st.accountId).map((a) => `<button type="button" class="choice" data-acc="${a.id}" aria-pressed="${a.id === st.accountId && !st.cardId}">${badgeFor(a, false, true)}${esc(a.name)}</button>`).join('')
           + (income ? '' : d.cards.map((c) => `<button type="button" class="choice" data-card="${c.id}" aria-pressed="${c.id === st.cardId}">${badgeFor(c, true, true)}${esc(c.name)} <span class="small muted">(crédito)</span></button>`).join(''));
         box.innerHTML = `<form id="f" novalidate>
