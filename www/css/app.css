@@ -583,7 +583,13 @@ button { color: inherit; }
 /* Íconos de categorías */
 .cbadge { width: 2.1rem; height: 2.1rem; border-radius: 10px; background: var(--primary-soft); color: var(--primary-text); display: inline-grid; place-items: center; flex: none; }
 .cbadge svg { width: 1.1rem; height: 1.1rem; }
-.list-item > .cbadge { margin-right: .75rem; }
+.list-item > .cbadge { margin-right: 0; }
 .dd-list .choice .cbadge, .dd-trigger .cbadge { width: 1.9rem; height: 1.9rem; }
 .modal.tall { max-height: 86vh; overflow-y: auto; }
 .modal.tall .icon-grid { margin-bottom: 1rem; }
+
+/* Filas de categorías y etiquetas: mismo aire que los movimientos */
+.list-item > .icon-btn { width: 2.3rem; height: 2.3rem; flex: none; }
+.list-item > .icon-btn .ic { font-size: 1.1rem; }
+.list-item > .icon-btn + .icon-btn { margin-left: .4rem; }
+.list-item > .cbadge { margin-right: 0; width: 2rem; height: 2rem; }

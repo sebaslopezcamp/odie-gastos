@@ -1724,7 +1724,7 @@ function viewCategories(kind = 'gastos') {
   return {
     html: `${topbar(cfg.title)}
       <p class="muted" style="margin-bottom:.8rem">${cfg.intro}</p>
-      <div class="panel">${rows || '<p class="muted">${cfg.empty}</p>'}</div>
+      <div class="panel tight">${rows || `<p class="muted" style="padding:.8rem 1rem">${cfg.empty}</p>`}</div>
       <button class="btn" id="cat-add" style="margin-top:1rem">${icon('plus')} Nueva ${cfg.noun}</button>`,
     mount(root) {
       root.querySelector('#cat-add').addEventListener('click', async () => {
