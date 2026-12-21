@@ -141,6 +141,38 @@ function bindWhenField(scope) {
   });
 }
 
+
+/** Convierte un grupo de pills (.choices) en un desplegable que muestra la opción elegida con su icono. */
+function dropdownize(choices, placeholder) {
+  if (!choices || choices.dataset.dd) return;
+  choices.dataset.dd = '1';
+  const wrap = document.createElement('div');
+  wrap.className = 'dd';
+  choices.parentNode.insertBefore(wrap, choices);
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'dd-trigger';
+  trigger.setAttribute('aria-haspopup', 'listbox');
+  choices.classList.add('dd-list');
+  wrap.append(trigger, choices);
+  const refresh = () => {
+    const sel = choices.querySelector('.choice[aria-pressed=true]');
+    trigger.innerHTML = `<span class="dd-value ${sel ? '' : 'empty'}">${sel ? sel.innerHTML : esc(placeholder)}</span>${icon('chevron-down')}`;
+  };
+  const close = () => { wrap.classList.remove('open'); trigger.setAttribute('aria-expanded', 'false'); };
+  trigger.addEventListener('click', () => {
+    const open = !wrap.classList.contains('open');
+    document.querySelectorAll('.dd.open').forEach((d) => d.classList.remove('open'));
+    wrap.classList.toggle('open', open);
+    trigger.setAttribute('aria-expanded', String(open));
+  });
+  // Corre después de los manejadores de cada opción, que ya actualizaron aria-pressed
+  choices.addEventListener('click', (e) => { if (e.target.closest('.choice')) { refresh(); close(); } });
+  document.addEventListener('click', (e) => { if (!wrap.isConnected) return; if (!wrap.contains(e.target)) close(); });
+  refresh();
+}
+const dropdowns = (scope, pairs) => pairs.forEach(([sel, ph]) => dropdownize(scope.querySelector(sel), ph));
+
 function dateFieldHtml(value) {
   const text = value ? B.fmtDate(value, { weekday: true, year: true }) : 'Elige una fecha';
   return `<div data-datefield>
@@ -1051,6 +1083,7 @@ function viewMovForm({ id, q }) {
         });
         f.category?.addEventListener('change', () => box.querySelector('#f-cat').classList.remove('error'));
         bindWhenField(box);
+        dropdowns(box, [['#f-acc .choices', 'Elige una cuenta'], ['#f-to .choices', 'Elige una cuenta']]);
         formatAllMoney(box);
         f.amount.addEventListener('input', () => box.querySelector('#f-amount').classList.remove('error'));
         if (!editing && !st.amount) setTimeout(() => f.amount.focus(), 150);
@@ -1232,6 +1265,7 @@ function viewPay(cardId, cutoff) {
     mount(root) {
       const f = root.querySelector('#f');
       bindWhenField(root);
+      dropdownize(root.querySelector('[data-from]')?.parentElement, 'Elige una cuenta');
       let from = '';
       root.querySelectorAll('[data-from]').forEach((b) => b.addEventListener('click', () => {
         from = b.dataset.from;
@@ -1397,6 +1431,7 @@ function viewExpenseForm({ expenseId, msiId, cardId }) {
         root.querySelector('#f-cat').classList.remove('error');
       });
       bindWhenField(root);
+      dropdowns(root, [['#f-card .choices', 'Elige una tarjeta']]);
       f.amount.addEventListener('input', () => { root.querySelector('#f-amount').classList.remove('error'); update(); });
       f.date.addEventListener('change', update);
       update();
@@ -1861,6 +1896,7 @@ function viewFixedForm(id) {
           b.setAttribute('aria-pressed', String(st.labels.includes(l)));
         }));
         bindDateField(box);
+        dropdowns(box, [['#f-acc .choices', 'Elige una cuenta']]);
         f.addEventListener('submit', async (e) => {
           e.preventDefault();
           const k = snap();
