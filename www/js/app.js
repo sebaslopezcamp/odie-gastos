@@ -1018,7 +1018,7 @@ function viewBalanceTrend() {
       <div class="panel bt-panel">
         <div class="small muted bt-when">HOY</div>
         <div class="big-num bt-amt"></div>
-        <div class="bt-head"><span class="bt-chip"></span><span class="small muted">vs. inicio del periodo</span></div>
+        <div class="bt-head"><span class="bt-chip"></span><span class="small muted bt-vs">vs. inicio</span></div>
         <svg class="bt-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Saldo total en el tiempo">
           <defs><linearGradient id="btg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--s1)" stop-opacity=".35"/><stop offset="1" stop-color="var(--s1)" stop-opacity="0"/></linearGradient></defs>
           ${grid}${xl}

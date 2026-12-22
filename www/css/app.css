@@ -729,3 +729,8 @@ body.privacy #app, body.privacy #tabbar, body.privacy #modal-root { visibility: 
 .bt-cross { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 3; }
 .bt-head { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin: .3rem 0 .8rem; }
 .bt-panel { margin-top: .8rem; }
+.bt-head { flex-wrap: nowrap; height: 2.1rem; overflow: hidden; }
+.bt-vs { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.bt-chip { flex: none; }
+.bt-when { height: 1.2rem; line-height: 1.2rem; }
+.bt-amt { height: 2.4rem; line-height: 2.4rem; white-space: nowrap; overflow: hidden; }
