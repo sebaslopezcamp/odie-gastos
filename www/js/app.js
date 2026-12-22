@@ -653,6 +653,21 @@ function movGroups(list, accountId = null) {
   return html + (last ? '</div>' : '');
 }
 
+// Cuentas en tarjetas que se deslizan; cada página lleva dos tarjetas, una arriba y otra abajo
+function accountCarousel(d) {
+  const cards = d.accounts.filter((a) => !a.archived).map((a) => {
+    const bal = L.accountBalance(a, d);
+    return `<a class="panel acc-card" href="#/cuenta/${a.id}">
+      <div class="row">${badgeFor(a, false, true)}<div class="grow" style="min-width:0"><b class="acc-name">${esc(a.name)}</b><div class="small muted">${L.ACCOUNT_TYPES[a.type] || ''}</div></div></div>
+      <div class="acc-bal ${bal < 0 ? 'neg-text' : ''}">${B.fmtMoney(bal)}</div>
+    </a>`;
+  });
+  const pages = [];
+  for (let i = 0; i < cards.length; i += 2) pages.push(cards.slice(i, i + 2).join(''));
+  return `<div class="carousel acc-car" data-car="acc">${pages.map((h) => `<div class="slide col">${h}</div>`).join('')}</div>
+    ${pages.length > 1 ? `<div class="dots" data-dots="acc" aria-hidden="true">${pages.map((_, i) => `<span class="${i === 0 ? 'on' : ''}"></span>`).join('')}</div>` : ''}`;
+}
+
 function accountRows(d) {
   return d.accounts.filter((a) => !a.archived).map((a) => {
     const bal = L.accountBalance(a, d);
@@ -689,7 +704,7 @@ function viewHome() {
       <div class="small muted">Saldo en tus cuentas</div>
       <div class="balance-total ${total < 0 ? 'neg-text' : ''}">${B.fmtMoney(total)}</div>
     </div>
-    <div class="panel tight">${accountRows(d)}</div>` : '';
+    ${accountCarousel(d)}` : '';
 
   // Pagos de tarjetas de crédito
   let credit = '';
@@ -709,8 +724,8 @@ function viewHome() {
     }
     credit = `<h2>Pagos de tarjetas</h2>
       ${pend.length ? '' : `<div class="banner ok" style="margin-bottom:.9rem">${icon('check')}<span>No tienes pagos pendientes de tarjetas</span></div>`}
-      <div class="carousel" id="carousel">${slides.map((h) => `<div class="slide">${h}</div>`).join('')}</div>
-      ${slides.length > 1 ? `<div class="dots" id="dots" aria-hidden="true">${slides.map((_, i) => `<span class="${i === 0 ? 'on' : ''}"></span>`).join('')}</div>
+      <div class="carousel" data-car="pay">${slides.map((h) => `<div class="slide">${h}</div>`).join('')}</div>
+      ${slides.length > 1 ? `<div class="dots" data-dots="pay" aria-hidden="true">${slides.map((_, i) => `<span class="${i === 0 ? 'on' : ''}"></span>`).join('')}</div>
       <p class="center small muted" style="margin-top:.2rem">Desliza para ver tus otras tarjetas</p>` : ''}`;
   }
 
@@ -740,13 +755,14 @@ function viewHome() {
     html: `${head}${backup}${fixedPending}${balances}${credit}${month}${last}`,
     mount(root) {
       mountPendingFixed(root);
-      const car = root.querySelector('#carousel');
-      const dots = root.querySelectorAll('#dots span');
-      if (!car || !dots.length) return;
-      car.addEventListener('scroll', () => {
-        const i = Math.round(car.scrollLeft / car.clientWidth);
-        dots.forEach((x, k) => x.classList.toggle('on', k === i));
-      }, { passive: true });
+      root.querySelectorAll('[data-car]').forEach((car) => {
+        const dots = root.querySelectorAll(`[data-dots="${car.dataset.car}"] span`);
+        if (!dots.length) return;
+        car.addEventListener('scroll', () => {
+          const i = Math.round(car.scrollLeft / car.clientWidth);
+          dots.forEach((x, k) => x.classList.toggle('on', k === i));
+        }, { passive: true });
+      });
     },
   };
 }

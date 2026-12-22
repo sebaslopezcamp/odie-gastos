@@ -669,3 +669,12 @@ body.privacy #app, body.privacy #tabbar, body.privacy #modal-root { visibility: 
 .fab-add svg { width: 1.7rem; height: 1.7rem; stroke-width: 2.2; }
 .fab-add:active { transform: scale(.95); }
 .acc-sticky::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 1.5rem; background: var(--bg); }
+
+/* Cuentas del inicio: páginas con dos tarjetas apiladas */
+.acc-car { margin-top: .2rem; }
+.carousel .slide.col { flex-direction: column; gap: .7rem; align-content: flex-start; }
+.carousel .slide.col > .panel { flex: 0 0 auto; }
+.acc-card { display: block; text-decoration: none; color: inherit; }
+.acc-name { font-size: 1.05rem; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-bal { font-size: 1.6rem; font-weight: 700; margin-top: .45rem; letter-spacing: -.01em; }
+.carousel .slide.col > .panel { margin-bottom: 0; }
