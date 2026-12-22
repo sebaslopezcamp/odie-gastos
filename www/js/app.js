@@ -12,6 +12,7 @@ import { categoryIconName } from './category-icons.js';
 import * as K from './lock.js';
 import * as U from './spending.js';
 import * as BL from './balance.js';
+import { initSwipe } from './swipe.js';
 
 const APP_VERSION = '0.1.0';
 const COLORS = ['#0B4EA2', '#C8102E', '#1E7B4B', '#5B2A86', '#E06A00', '#59636E', '#A8862A', '#00807F', '#D6336C', '#5D6D7E'];
@@ -652,11 +653,14 @@ function movRow(m, accountId = null) {
   const sign = signed > 0 ? '+' : signed < 0 ? '−' : '';
   const shown = signed !== 0 ? Math.abs(signed) : m.amount;
   const tags = (m.labels || []).map((l) => `<span class="tag">${esc(l)}</span>`).join('');
-  return `<a class="list-item mov-row" href="${m.href}">
+  const canEdit = m.kind !== 'cardpay';
+  return `<div class="swipe" data-w="${canEdit ? 152 : 76}">
+  <div class="swipe-actions">${canEdit ? `<a class="sw-btn sw-edit" href="${m.href}">${icon('pencil')}<span>Editar</span></a>` : ''}<button type="button" class="sw-btn sw-del" data-del-mov="${m.kind}:${m.id}">${icon('trash')}<span>${canEdit ? 'Borrar' : 'Quitar'}</span></button></div>
+  <a class="list-item mov-row swipe-fg" href="${m.href}">
     ${movIcon(m)}
     <div class="grow"><div><b>${esc(m.heading || m.title)}</b></div><div class="small muted">${esc(m.sub)}</div>${m.detail ? `<div class="small muted mov-detail">${esc(m.detail)}</div>` : ''}${tags ? `<div style="margin-top:.2rem">${tags}</div>` : ''}</div>
     <div class="amt-col"><div class="amount ${amountTone(m, signed)}">${sign}${B.fmtMoney(shown)}</div>${m.time ? `<div class="small muted">${esc(m.time)}</div>` : ''}</div>
-  </a>`;
+  </a></div>`;
 }
 
 const MES3 = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
@@ -2808,6 +2812,17 @@ window.addEventListener('hashchange', () => {
 (async function start() {
   document.documentElement.style.fontSize = '17px'; // letra pequeña fija (antes era ajustable)
   K.init();
+  initSwipe();
+  // Botón "Borrar" de las filas deslizables (con aviso para deshacer)
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-del-mov]');
+    if (!b) return;
+    const [kind, id] = b.dataset.delMov.split(':');
+    const map = { tx: ['txs', S.deleteTx], cc: ['expenses', S.deleteExpense], msi: ['msi', S.deleteMsi], cardpay: ['payments', S.deletePayment] }[kind];
+    if (!map) return;
+    await deleteWithUndo(map[0], id, map[1], kind === 'cardpay' ? 'Pago quitado' : 'Borrado');
+    render();
+  });
   await S.load();
   if (!location.hash) location.replace('#/');
   trackNav();

@@ -758,3 +758,16 @@ body.privacy #app, body.privacy #tabbar, body.privacy #modal-root { visibility: 
 #toast.has-undo { pointer-events: auto; display: flex; align-items: center; gap: .9rem; }
 .toast-undo { border: 0; background: transparent; color: #B4492A; font: inherit; font-weight: 800; padding: .2rem .1rem; }
 .banner.compact { margin-bottom: .8rem; }
+
+/* Filas que se deslizan para editar o borrar */
+.swipe { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
+.swipe:last-child { border-bottom: 0; }
+.swipe .swipe-fg { border-bottom: 0; background: var(--surface); position: relative; transition: transform .22s ease; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.swipe.dragging .swipe-fg { transition: none; }
+.swipe-actions { position: absolute; inset: 0 0 0 auto; display: flex; }
+.swipe:not(.open):not(.dragging) .swipe-actions { visibility: hidden; transition: visibility 0s .22s; }
+.sw-btn { width: 76px; border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .25rem; font: inherit; font-size: .8rem; font-weight: 700; text-decoration: none; }
+.sw-btn svg { width: 1.35rem; height: 1.35rem; }
+.sw-edit { background: #4A4743; color: var(--ink); }
+.sw-del { background: var(--danger); color: #1A1918; }
+.panel.tight:has(.swipe) { padding: 0; overflow: hidden; }
