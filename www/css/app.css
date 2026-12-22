@@ -711,9 +711,12 @@ body.privacy #app, body.privacy #tabbar, body.privacy #modal-root { visibility: 
 .gf-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 4; }
 .gf-grid.base { stroke-dasharray: none; }
 .gf-ax { fill: var(--ink-2); font-size: 9px; }
-.gf-bar { opacity: .8; }
+.gf-bar { opacity: .85; }
 .gf-bar.on { opacity: 1; }
 .gf-hit { outline: none; cursor: pointer; }
 .gf-hit:focus-visible { stroke: var(--ink-2); stroke-width: 1; }
 .gf-key { display: inline-block; width: .7rem; height: .7rem; border-radius: 3px; margin-right: .4rem; vertical-align: -1px; }
 .gf-chart + .btn { margin-top: .8rem; display: block; text-align: center; }
+.gf-bar.dim { opacity: .45; }
+.mb-leg { display: flex; gap: 1rem; margin-bottom: .3rem; }
+.mb-tip { color: var(--ink); }

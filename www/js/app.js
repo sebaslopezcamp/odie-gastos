@@ -910,17 +910,7 @@ function viewReports() {
   // Gráfica: 12 meses (el del periodo, o el año completo)
   const endYm = kind === 'anio' ? `${anchor}-12` : kind === 'mes' ? anchor : t.slice(0, 7);
   const series = L.monthlySeries(d, endYm, 12);
-  const maxV = Math.max(1, ...series.flatMap((s) => [s.expense, s.income]));
-  const W = 340, H = 120, bw = W / 12;
-  const bars = series.map((s, i) => {
-    const he = Math.round((s.expense / maxV) * (H - 4)), hi = Math.round((s.income / maxV) * (H - 4));
-    const hot = kind === 'mes' && s.ym === anchor;
-    return `<g ${hot ? '' : 'opacity=".85"'}><rect x="${i * bw + 3}" y="${H - he}" width="${bw / 2 - 3}" height="${he}" rx="2" fill="${hot ? 'var(--warn)' : 'var(--danger)'}"/><rect x="${i * bw + bw / 2}" y="${H - hi}" width="${bw / 2 - 3}" height="${hi}" rx="2" fill="var(--ok-solid)"/></g>
-      <text x="${i * bw + bw / 2}" y="${H + 14}" text-anchor="middle" fill="var(--ink-2)" font-size="9">${B.fmtMonth(`${s.ym}-01`).slice(0, 3)}</text>`;
-  }).join('');
-  const chart = `<div class="panel"><b>Últimos 12 meses</b>
-      <svg viewBox="0 0 ${W} ${H + 20}" width="100%" role="img" aria-label="Gastos e ingresos por mes">${bars}</svg>
-      <div class="small muted"><span style="color:var(--danger)">■</span> Gastos &nbsp; <span style="color:var(--ok-solid)">■</span> Ingresos${kind === 'mes' ? ' &nbsp; <span style="color:var(--warn)">■</span> Gastos del mes que estás viendo' : ''}</div></div>`;
+  const chart = `<div class="panel"><b>Últimos 12 meses</b>${monthBars(series.map((x) => ({ ym: x.ym, vals: [x.expense, x.income] })), [['Gastos', 'var(--s2)'], ['Ingresos', 'var(--s1)']], kind === 'mes' ? anchor : null)}</div>`;
 
   // Rendimientos
   const yAccs = d.accounts.filter((a) => a.type === 'yield');
@@ -929,10 +919,8 @@ function viewReports() {
     const all = L.yieldTotal(a, d);
     if (!all) return '';
     const ys = L.yieldMonthly(d, a.id, endYm, 12);
-    const my = Math.max(1, ...ys.map((x) => x.total));
-    const yb = ys.map((s, i) => { const h = Math.round((s.total / my) * 40); return `<rect x="${i * bw + 4}" y="${44 - h}" width="${bw - 8}" height="${h}" rx="2" fill="var(--primary)"/>`; }).join('');
     return `<div class="panel"><div class="row between"><b>${esc(a.name)}</b><span class="muted small">${kind === 'todo' ? 'En total' : 'En el periodo'}: <b>${B.fmtMoney(inPeriod)}</b></span></div>
-      <svg viewBox="0 0 ${W} 46" width="100%" role="img" aria-label="Rendimientos por mes de ${esc(a.name)}">${yb}</svg>
+      ${monthBars(ys.map((x) => ({ ym: x.ym, vals: [x.total] })), [['Rendimiento', 'var(--s3)']], null, 90)}
       <div class="small muted">Acumulado histórico: ${B.fmtMoney(all)}</div></div>`;
   }).join('')}` : '';
 
@@ -960,8 +948,41 @@ function viewReports() {
         render();
       }));
       root.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => { rp.anchor = step(Number(b.dataset.step)); render(); }));
+      wireMonthBars(root);
     },
   };
+}
+
+// Barras por mes con eje, valores y tooltip (Reportes)
+function monthBars(items, defs, hotYm, H = 130) {
+  const W = 340, L0 = 34, top = 6, ch = H - top - 20;
+  const axis = U.niceAxis(Math.max(0, ...items.flatMap((x) => x.vals)), 3);
+  const yOf = (v) => top + ch - (v / axis.top) * ch;
+  const bw = (W - L0) / items.length, n = defs.length, gap = 2;
+  const barW = Math.min(14, (bw - 4) / n - gap);
+  const grid = axis.marks.map((v) => `<line x1="${L0}" x2="${W}" y1="${yOf(v)}" y2="${yOf(v)}" class="gf-grid${v === 0 ? ' base' : ''}"/><text x="${L0 - 5}" y="${yOf(v) + 3}" text-anchor="end" class="gf-ax">${U.shortMoney(v / 100)}</text>`).join('');
+  const last = items.length - 1;
+  const els = items.map((x, i) => {
+    const gx = L0 + i * bw + (bw - (n * barW + (n - 1) * gap)) / 2;
+    const dim = hotYm && x.ym !== hotYm ? ' dim' : '';
+    const rects = x.vals.map((v, k) => {
+      const h = v > 0 ? Math.max(2, ch - (yOf(v) - top)) : 0;
+      const bx = gx + k * (barW + gap), rr = Math.min(3, barW / 2, h);
+      return h ? `<path class="gf-bar${dim}" data-i="${i}" fill="${defs[k][1]}" d="M${bx} ${top + ch}V${top + ch - h + rr}Q${bx} ${top + ch - h} ${bx + rr} ${top + ch - h}H${bx + barW - rr}Q${bx + barW} ${top + ch - h} ${bx + barW} ${top + ch - h + rr}V${top + ch}Z"/>` : '';
+    }).join('');
+    const tip = `${B.fmtMonth(`${x.ym}-01`)} · ${defs.map(([nm], k) => `${nm} ${B.fmtMoney(x.vals[k])}`).join(' · ')}`;
+    return `${rects}<text x="${L0 + i * bw + bw / 2}" y="${H - 5}" text-anchor="middle" class="gf-ax">${B.fmtMonth(`${x.ym}-01`).slice(0, 3).toLowerCase()}</text>
+      <rect class="gf-hit mb-hit" data-i="${i}" data-tip="${esc(tip)}" x="${L0 + i * bw}" y="${top}" width="${bw}" height="${ch + 14}" fill="transparent" tabindex="0" role="button" aria-label="${esc(tip)}"/>`;
+  }).join('');
+  const legend = defs.length > 1 ? `<div class="small muted mb-leg">${defs.map(([nm, c]) => `<span><span class="gf-key" style="background:${c}"></span>${nm}</span>`).join('')}</div>` : '';
+  const first = `${B.fmtMonth(`${items[last].ym}-01`)} · ${defs.map(([nm], k) => `${nm} ${B.fmtMoney(items[last].vals[k])}`).join(' · ')}`;
+  return `<div class="gf-tip mb-tip small">${esc(first)}</div>${legend}<svg viewBox="0 0 ${W} ${H}" width="100%" role="group">${grid}${els}</svg>`;
+}
+function wireMonthBars(root) {
+  root.querySelectorAll('.mb-hit').forEach((h) => {
+    const go = () => { const tip = h.closest('.panel').querySelector('.mb-tip'); if (tip) tip.textContent = h.dataset.tip; };
+    h.addEventListener('pointerenter', go); h.addEventListener('click', go); h.addEventListener('focus', go);
+  });
 }
 
 // ---------- Gráfica de gastos por categoría o etiqueta ----------
