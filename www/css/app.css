@@ -734,3 +734,14 @@ body.privacy #app, body.privacy #tabbar, body.privacy #modal-root { visibility: 
 .bt-chip { flex: none; }
 .bt-when { height: 1.2rem; line-height: 1.2rem; }
 .bt-amt { height: 2.4rem; line-height: 2.4rem; white-space: nowrap; overflow: hidden; }
+
+/* Crédito disponible */
+.credit { margin-top: .5rem; }
+.credit .bar { height: .55rem; margin: .4rem 0; }
+.credit-av { font-size: 1.15rem; }
+.credit-ok > div { background: var(--ok-solid); }
+.credit-warn > div { background: var(--warn); }
+.credit-danger > div { background: var(--danger); }
+.credit-link { display: inline-flex; align-items: center; gap: .2rem; margin-top: .5rem; color: var(--primary-text); text-decoration: none; font-weight: 700; }
+.credit-link svg { width: 1rem; height: 1rem; }
+.cu-ref { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 2 4; }

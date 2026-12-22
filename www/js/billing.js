@@ -274,3 +274,52 @@ export function fmtRelative(days) {
   if (days > 1) return `en ${days} días`;
   return `hace ${-days} días`;
 }
+
+// ---------- Crédito usado y disponible ----------
+
+/** Cargos que ocupan el límite: cada gasto y cada compra a MSI completa en su fecha de compra.
+ *  Lo que cae en cortes de antes de usar la app (ya vencidos al dar de alta la tarjeta) no cuenta. */
+function creditCharges(card, data) {
+  const skip = (cutoff) => Boolean(card.since) && dueDateFor(card, cutoff) < card.since;
+  const out = [];
+  for (const e of data.expenses || []) {
+    if (e.cardId === card.id && !skip(statementCutoffFor(card, e.date))) out.push({ date: e.date, amount: e.amount });
+  }
+  for (const m of data.msi || []) {
+    if (m.cardId !== card.id) continue;
+    const skipped = msiSchedule(card, m).filter((i) => skip(i.cutoff)).reduce((s, i) => s + i.amount, 0);
+    if (m.amount - skipped > 0) out.push({ date: m.date, amount: m.amount - skipped });
+  }
+  return out;
+}
+
+/** Cuánto del límite usas (a una fecha, por defecto hoy): cargos menos pagos. */
+export function creditUsed(card, data, asOf = '9999-99-99') {
+  const charged = creditCharges(card, data).filter((c) => c.date <= asOf).reduce((s, c) => s + c.amount, 0);
+  const paid = (data.payments || []).filter((p) => p.cardId === card.id && p.date <= asOf).reduce((s, p) => s + p.amount, 0);
+  return Math.max(0, charged - paid);
+}
+
+/** { used, limit, available, pct } o null si la tarjeta no tiene límite. pct puede pasar de 100. */
+export function creditStatus(card, data, asOf) {
+  if (!card.limit) return null;
+  const used = creditUsed(card, data, asOf);
+  return { used, limit: card.limit, available: card.limit - used, pct: (used / card.limit) * 100 };
+}
+
+/** Nivel para el color: ok hasta 30 %, warn hasta 70 %, danger arriba de eso. */
+export function creditLevel(pct) {
+  return pct <= 30 ? 'ok' : pct <= 70 ? 'warn' : 'danger';
+}
+
+/** Uso del crédito día por día de `from` a `to`, sumando las tarjetas con límite indicadas. */
+export function creditSeries(cards, data, from, to) {
+  const list = cards.filter((c) => c.limit);
+  const limit = list.reduce((s, c) => s + c.limit, 0);
+  const out = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const used = list.reduce((s, c) => s + creditUsed(c, data, d), 0);
+    out.push({ date: d, used, limit, pct: limit ? (used / limit) * 100 : 0 });
+  }
+  return out;
+}
