@@ -4,6 +4,7 @@ export function initSwipe() {
   let cur = null;       // gesto en curso
   let open = null;      // fila abierta
   let block = false;    // evita que el "clic" del final del gesto abra la fila
+  let openY = 0;        // posición del scroll cuando se abrió la fila
 
   const setX = (fg, x) => { fg.style.transform = x ? `translateX(${x}px)` : ''; };
   const close = (w) => {
@@ -19,19 +20,22 @@ export function initSwipe() {
     if (!wrap || e.target.closest('.swipe-actions')) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const w = Number(wrap.dataset.w) || 152;
-    cur = { wrap, fg: wrap.querySelector('.swipe-fg'), id: e.pointerId, x0: e.clientX, y0: e.clientY, w, base: wrap.classList.contains('open') ? -w : 0, drag: false, last: null };
+    cur = { wrap, fg: wrap.querySelector('.swipe-fg'), id: e.pointerId, x0: e.clientX, y0: e.clientY, w, base: wrap.classList.contains('open') ? -w : 0, drag: false, last: null, t0: e.timeStamp, tl: e.timeStamp, xl: e.clientX, v: 0 };
   }, true);
 
   document.addEventListener('pointermove', (e) => {
     if (!cur || e.pointerId !== cur.id) return;
     const dx = e.clientX - cur.x0, dy = e.clientY - cur.y0;
     if (!cur.drag) {
-      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { cur = null; return; } // es scroll vertical
-      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return;
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 1.3) { cur = null; return; } // es scroll vertical
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 0.8) return;
       cur.drag = true;
       cur.wrap.classList.add('dragging');
       try { cur.fg.setPointerCapture(e.pointerId); } catch { /* sin captura */ }
     }
+    const dt = e.timeStamp - cur.tl;
+    if (dt > 0) cur.v = (e.clientX - cur.xl) / dt; // velocidad horizontal (px/ms)
+    cur.tl = e.timeStamp; cur.xl = e.clientX;
     cur.last = Math.max(-cur.w, Math.min(0, cur.base + dx));
     setX(cur.fg, cur.last);
   });
@@ -42,7 +46,9 @@ export function initSwipe() {
     if (!c.drag) return;
     c.wrap.classList.remove('dragging');
     const x = c.last ?? c.base;
-    if (x < -c.w / 2) { c.wrap.classList.add('open'); setX(c.fg, -c.w); open = c.wrap; } else { close(c.wrap); }
+    // Se queda abierta si pasó de un tercio, o si fue un deslizón rápido hacia la izquierda; se cierra con un deslizón rápido a la derecha
+    const stay = c.v < -0.4 ? true : c.v > 0.4 ? false : x < -c.w / 3;
+    if (stay) { c.wrap.classList.add('open'); setX(c.fg, -c.w); open = c.wrap; openY = window.scrollY; } else { close(c.wrap); }
     block = true; setTimeout(() => { block = false; }, 350);
   };
   document.addEventListener('pointerup', end);
@@ -57,6 +63,9 @@ export function initSwipe() {
     }
   }, true);
 
-  document.addEventListener('scroll', () => close(open), { passive: true, capture: true });
+  // Se cierra si la pantalla se desplaza de verdad (no por un temblor de unos pocos píxeles)
+  document.addEventListener('scroll', (e) => {
+    if (open && e.target === document && Math.abs(window.scrollY - openY) > 30) close(open);
+  }, { passive: true, capture: true });
   window.addEventListener('hashchange', () => { open = null; });
 }
