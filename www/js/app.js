@@ -348,7 +348,7 @@ function openDatePicker(current, onPick) {
   draw();
 }
 
-function promptModal({ title, value = '', ok = 'Guardar', max = 24, placeholder = '', mode = '', validate = () => '' }) {
+function promptModal({ title, value = '', ok = 'Guardar', max = 24, placeholder = '', mode = '', money = false, validate = () => '' }) {
   return new Promise((resolve) => {
     const root = document.getElementById('modal-root');
     root.innerHTML = `
@@ -356,7 +356,7 @@ function promptModal({ title, value = '', ok = 'Guardar', max = 24, placeholder 
         <div class="modal" role="dialog" aria-modal="true">
           <h3>${esc(title)}</h3>
           <label class="field" style="margin-bottom:1rem">
-            <input type="text" id="pm-input" maxlength="${max}" value="${esc(value)}" placeholder="${esc(placeholder)}" ${mode ? `inputmode="${mode}"` : ''} autocomplete="off">
+            ${money ? '<div class="money-input"><span>$</span>' : ''}<input type="text" id="pm-input" maxlength="${max}" value="${esc(value)}" placeholder="${esc(placeholder)}" ${mode ? `inputmode="${mode}"` : ''} autocomplete="off">${money ? '</div>' : ''}
             <div class="err" id="pm-err"></div>
           </label>
           <button class="btn" data-r="1">${esc(ok)}</button>
@@ -1046,7 +1046,7 @@ function viewBudgets() {
         const cat = b.dataset.bud;
         const cur = S.state.budgets?.[cat] || 0;
         const v = await promptModal({
-          title: `Presupuesto mensual de ${cat}`, value: cur ? centsToText(cur) : '', placeholder: cur ? '0 para quitarlo' : 'Ej. 5000', ok: 'Guardar', mode: 'decimal', max: 12,
+          title: `Presupuesto mensual de ${cat}`, value: cur ? centsToText(cur) : '', placeholder: cur ? '0 para quitarlo' : 'Ej. 5000', ok: 'Guardar', mode: 'decimal', max: 12, money: true,
           validate: (x) => (Number.isNaN(B.parseMoney(x)) ? 'Escribe una cantidad válida, por ejemplo 5000 (0 para quitarlo)' : ''),
         });
         if (v === null) return;
@@ -1535,7 +1535,7 @@ function viewAccount(id) {
       root.querySelector('#more')?.addEventListener('click', () => { accLimit += 100; render(); });
       root.querySelector('#adjust').addEventListener('click', async () => {
         const v = await promptModal({
-          title: '¿Cuánto dice tu banco que tienes?', ok: 'Continuar', max: 14, mode: 'decimal', placeholder: 'Saldo real de hoy',
+          title: '¿Cuánto dice tu banco que tienes?', value: centsToText(bal), ok: 'Continuar', max: 14, mode: 'decimal', money: true, placeholder: '0.00',
           validate: (x) => (Number.isNaN(B.parseMoney(x)) ? 'Escribe una cantidad válida, por ejemplo 1500.50' : ''),
         });
         if (v === null) return;
