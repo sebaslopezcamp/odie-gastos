@@ -165,6 +165,16 @@ export function monthSummary(data, ym) {
   return { expense, income, categories };
 }
 
+/** Presupuestos del mes: [{ category, budget, spent, left, pct }], los más gastados (en %) primero. */
+export function budgetStatus(data, ym) {
+  const ms = monthSummary(data, ym);
+  const spentBy = new Map(ms.categories.map((c) => [c.category, c.total]));
+  return Object.entries(data.budgets || {}).filter(([, b]) => b > 0).map(([category, budget]) => {
+    const spent = spentBy.get(category) || 0;
+    return { category, budget, spent, left: budget - spent, pct: (spent / budget) * 100 };
+  }).sort((a, b) => b.pct - a.pct || a.category.localeCompare(b.category, 'es'));
+}
+
 export const monthOf = (dateISO) => dateISO.slice(0, 7);
 
 // ---------- Reportes y búsqueda ----------

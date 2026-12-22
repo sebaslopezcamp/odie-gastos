@@ -15,6 +15,7 @@ function emptyState() {
     accounts: [],  // cuentas que no son de crédito: { id, name, type, color, opening (centavos) }
     txs: [],       // movimientos de esas cuentas: ver ledger.js
     labels: [],    // etiquetas (nombres)
+    budgets: {},   // presupuesto mensual por categoría: { 'Comida': centavos }
     categories: [...DEFAULT_CATEGORIES], // nombres de categorías de gastos (editables)
     iconLib: 'tabler', // librería de íconos de los datos guardados (los respaldos viejos traían Bootstrap)
     iconPaths: {}, // trazos de íconos elegidos del catálogo completo (nombre → svg), para que se vean sin descargarlo
@@ -86,12 +87,13 @@ export function replaceAll(data, { silent = false } = {}) {
   const base = emptyState();
   // Solo se toman los campos de esta app (así también sirve un respaldo de Odie para Android: se traen tarjetas y gastos).
   const pick = {};
-  for (const k of ['cards', 'accounts', 'txs', 'labels', 'categories', 'categoryIcons', 'iconLib', 'iconPaths', 'expenses', 'msi', 'payments', 'recurring']) if (k in data) pick[k] = data[k];
+  for (const k of ['cards', 'accounts', 'txs', 'labels', 'categories', 'categoryIcons', 'budgets', 'iconLib', 'iconPaths', 'expenses', 'msi', 'payments', 'recurring']) if (k in data) pick[k] = data[k];
   pick.iconLib = data.iconLib || 'bootstrap'; // sin marca = datos con la librería anterior
   Object.assign(state, base, pick, { settings: { ...base.settings, ...(data.settings || {}) } });
   for (const k of ['cards', 'accounts', 'txs', 'labels', 'expenses', 'msi', 'payments', 'recurring']) if (!Array.isArray(state[k])) state[k] = [];
   if (!Array.isArray(state.categories)) state.categories = [...DEFAULT_CATEGORIES];
   if (!state.categoryIcons || typeof state.categoryIcons !== 'object' || Array.isArray(state.categoryIcons)) state.categoryIcons = {};
+  if (!state.budgets || typeof state.budgets !== 'object' || Array.isArray(state.budgets)) state.budgets = {};
   if (!state.iconPaths || typeof state.iconPaths !== 'object' || Array.isArray(state.iconPaths)) state.iconPaths = {};
   migrateIcons(state);
   registerIcons(state.iconPaths);
@@ -117,6 +119,19 @@ export function saveCard(card) { upsert(state.cards, card); return persist(); }
 export function saveExpense(e) { upsert(state.expenses, e, true); return persist(); }
 export function saveMsi(m) { upsert(state.msi, m, true); return persist(); }
 export function savePayment(p) { upsert(state.payments, p, true); return persist(); }
+/** Pone (o quita, con 0) el presupuesto mensual de una categoría. */
+export function setBudget(category, cents) {
+  if (!cents || cents <= 0) delete state.budgets[category]; else state.budgets[category] = Math.round(cents);
+  return persist();
+}
+
+/** Vuelve a meter un elemento borrado (para "Deshacer"). kind: txs, expenses, msi, payments o recurring. */
+export function restoreItem(kind, item) {
+  if (!['txs', 'expenses', 'msi', 'payments', 'recurring'].includes(kind)) return Promise.resolve();
+  if (!state[kind].some((x) => x.id === item.id)) state[kind].push(item);
+  return persist();
+}
+
 export function saveSettings(s) { Object.assign(state.settings, s); return persist(); }
 
 // ---------- Categorías ----------
@@ -134,6 +149,7 @@ export async function renameCategory(oldName, newName) {
   const error = nameError(state.categories, newName, oldName);
   if (error) return { error };
   applyRename(state, oldName, newName);
+  if (state.budgets[oldName] !== undefined) { state.budgets[cleanName(newName)] = state.budgets[oldName]; delete state.budgets[oldName]; }
   await persist();
   return { name: cleanName(newName) };
 }
@@ -161,6 +177,7 @@ export async function saveCategory(oldName, name, iconName) {
 export function deleteCategory(name) {
   state.categories = state.categories.filter((c) => c !== name);
   delete state.categoryIcons[name];
+  delete state.budgets[name];
   return persist();
 }
 

@@ -41,12 +41,36 @@ function back(n = 1) {
 }
 
 let toastTimer;
-function toast(msg, ok = false) {
+function toast(msg, ok = false, undo = null) {
   const t = document.getElementById('toast');
-  t.innerHTML = (ok ? icon('check') + ' ' : '') + esc(msg);
+  t.innerHTML = `${ok ? `${icon('check')} ` : ''}<span>${esc(msg)}</span>${undo ? '<button type="button" class="toast-undo">Deshacer</button>' : ''}`;
+  t.classList.toggle('has-undo', Boolean(undo));
   t.classList.add('show');
+  if (undo) {
+    t.querySelector('.toast-undo').addEventListener('click', async () => {
+      t.classList.remove('show', 'has-undo');
+      await undo();
+      toast('Restaurado', true);
+    });
+  }
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  toastTimer = setTimeout(() => { t.classList.remove('show'); t.classList.remove('has-undo'); }, undo ? 7000 : 2200);
+}
+
+// Borra algo y deja unos segundos para deshacerlo. kind: txs, expenses, msi, payments o recurring.
+async function deleteWithUndo(kind, id, del, msg = 'Borrado') {
+  const item = S.state[kind].find((x) => x.id === id);
+  await del(id);
+  toast(msg, false, item ? async () => { await S.restoreItem(kind, item); render(); } : null);
+}
+
+// Aviso al guardar un gasto si ya vas cerca o te pasaste del presupuesto de su categoría.
+function budgetNote(category, date) {
+  const r = L.budgetStatus(data(), (date || today()).slice(0, 7)).find((x) => x.category === category);
+  if (!r) return null;
+  if (r.left < 0) return `Te pasaste $${(Math.abs(r.left) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })} del presupuesto de ${category}`;
+  if (r.pct >= 80) return `Llevas ${Math.round(r.pct)}% del presupuesto de ${category}`;
+  return null;
 }
 
 function confirmModal({ title, text = '', ok = 'Sí', cancel = 'Cancelar', danger = false }) {
@@ -743,6 +767,9 @@ function viewHome() {
       </div>
       ${catRows ? `<div class="stack" style="margin-top:.9rem">${catRows}</div>` : '<p class="muted">Todavía no hay gastos este mes.</p>'}
     </div>`;
+  const buds = L.budgetStatus(d, L.monthOf(t));
+  const budPanel = buds.length ? `<div class="row between"><h2>Presupuestos</h2><a href="#/presupuestos" class="link-btn">Ver todos ${icon('chevR')}</a></div>
+    <div class="panel tight bud-list">${buds.slice(0, 4).map((r) => budgetRow(r)).join('')}</div>` : '';
 
   // Últimos movimientos
   const recent = L.movements(d).slice(0, 8);
@@ -751,7 +778,7 @@ function viewHome() {
 
   return {
     tab: 'inicio',
-    html: `${head}${backup}${fixedPending}${balances}${credit}${month}${last}`,
+    html: `${head}${backup}${fixedPending}${balances}${credit}${month}${budPanel}${last}`,
     mount(root) {
       mountPendingFixed(root);
       root.querySelectorAll('[data-car]').forEach((car) => {
@@ -982,6 +1009,49 @@ function wireMonthBars(root) {
     const go = () => { const tip = h.closest('.panel').querySelector('.mb-tip'); if (tip) tip.textContent = h.dataset.tip; };
     h.addEventListener('pointerenter', go); h.addEventListener('click', go); h.addEventListener('focus', go);
   });
+}
+
+// ---------- Presupuestos mensuales por categoría ----------
+function budgetLevel(pct) { return pct > 100 ? 'danger' : pct >= 80 ? 'warn' : 'ok'; }
+function budgetRow(r, tag = 'div') {
+  const lvl = budgetLevel(r.pct);
+  const over = r.left < 0;
+  return `<${tag} class="bud-row"${tag === 'button' ? ` type="button" data-bud="${esc(r.category)}"` : ''}>
+    <div class="row between"><b>${esc(r.category)}</b><span>${B.fmtMoney(r.spent)} <span class="muted small">de ${B.fmtMoney(r.budget)}</span></span></div>
+    <div class="bar bud-${lvl}" role="img" aria-label="Llevas el ${Math.round(r.pct)}% del presupuesto"><div style="width:${Math.min(100, Math.max(r.spent ? 2 : 0, r.pct))}%"></div></div>
+    <div class="small muted">${over ? `Te pasaste por <b>${B.fmtMoney(-r.left)}</b>` : `Te quedan <b>${B.fmtMoney(r.left)}</b>`} · ${Math.round(r.pct)}%</div>
+  </${tag}>`;
+}
+
+function viewBudgets() {
+  const d = data();
+  const ym = L.monthOf(today());
+  const rows = L.budgetStatus(d, ym);
+  const free = sortedCats(d.categories).filter((c) => !d.budgets?.[c]);
+  const totalB = rows.reduce((s, r) => s + r.budget, 0), totalS = rows.reduce((s, r) => s + r.spent, 0);
+  return {
+    html: `${topbar('Presupuestos')}
+      <p class="muted">Ponle un tope mensual a una categoría. Se reinicia cada mes y se cuenta lo que gastas en ${esc(B.fmtMonth(`${ym}-01`))}.</p>
+      ${rows.length ? `<div class="panel"><div class="small muted">Presupuestado este mes</div><div class="big-num">${B.fmtMoney(totalB)}</div>
+        <div class="small muted">Llevas ${B.fmtMoney(totalS)} en esas categorías${totalS > totalB ? '' : ` · te quedan ${B.fmtMoney(totalB - totalS)}`}</div></div>
+        <div class="panel tight bud-list">${rows.map((r) => budgetRow(r, 'button')).join('')}</div>` : ''}
+      ${free.length ? `<h2>${rows.length ? 'Agregar otro' : 'Elige una categoría'}</h2>
+        <div class="panel tight">${free.map((c) => `<button type="button" class="list-item bud-add" data-bud="${esc(c)}"><span class="grow">${esc(c)}</span><span class="muted small">Sin tope</span><span class="chev">${icon('chevR')}</span></button>`).join('')}</div>` : ''}`,
+    mount(root) {
+      root.querySelectorAll('[data-bud]').forEach((b) => b.addEventListener('click', async () => {
+        const cat = b.dataset.bud;
+        const cur = S.state.budgets?.[cat] || 0;
+        const v = await promptModal({
+          title: `Presupuesto mensual de ${cat}`, value: cur ? centsToText(cur) : '', placeholder: cur ? '0 para quitarlo' : 'Ej. 5000', ok: 'Guardar', mode: 'decimal', max: 12,
+          validate: (x) => (Number.isNaN(B.parseMoney(x)) ? 'Escribe una cantidad válida, por ejemplo 5000 (0 para quitarlo)' : ''),
+        });
+        if (v === null) return;
+        await S.setBudget(cat, B.parseMoney(v));
+        toast(B.parseMoney(v) > 0 ? 'Presupuesto guardado' : 'Presupuesto quitado', true);
+        render();
+      }));
+    },
+  };
 }
 
 // ---------- Crédito disponible y su evolución ----------
@@ -1515,7 +1585,7 @@ function viewMovForm({ id, q }) {
       mount(root) {
         root.querySelector('#del').addEventListener('click', async () => {
           if (await confirmModal({ title: '¿Quitar este ajuste?', text: 'El saldo de la cuenta volverá a cambiar.', ok: 'Sí, quitarlo', danger: true })) {
-            await S.deleteTx(id); toast('Ajuste quitado'); back();
+            back(); await deleteWithUndo('txs', id, S.deleteTx, 'Ajuste quitado');
           }
         });
       },
@@ -1662,15 +1732,16 @@ function viewMovForm({ id, q }) {
             if (st.payee.trim()) tx.payee = st.payee.trim();
           }
           await S.saveTx(tx);
-          toast(editing ? 'Cambios guardados' : 'Movimiento guardado', true);
+          const note = t === 'expense' ? budgetNote(tx.category, tx.date) : null;
+          toast(note || (editing ? 'Cambios guardados' : 'Movimiento guardado'), !note);
           // Un duplicado vuelve a la lista de donde se abrió el original (se salta la pantalla de edición)
           if (dupSrc && navStack.length >= 3) back(2); else back();
         });
 
         box.querySelector('#dup')?.addEventListener('click', () => { location.hash = `#/mov-nuevo?dup=${ex.id}`; });
         box.querySelector('#del')?.addEventListener('click', async () => {
-          if (await confirmModal({ title: '¿Borrar este movimiento?', text: 'No se puede deshacer.', ok: 'Sí, borrar', danger: true })) {
-            await S.deleteTx(id); toast('Borrado'); back();
+          if (await confirmModal({ title: '¿Borrar este movimiento?', text: 'Tendrás unos segundos para deshacerlo.', ok: 'Sí, borrar', danger: true })) {
+            back(); await deleteWithUndo('txs', id, S.deleteTx);
           }
         });
       };
@@ -1781,8 +1852,7 @@ function viewStatement(cardId, cutoff) {
     mount(root) {
       root.querySelectorAll('[data-del-pay]').forEach((b) => b.addEventListener('click', async () => {
         if (await confirmModal({ title: '¿Quitar este pago?', text: 'Úsalo solo si lo anotaste por error.', ok: 'Sí, quitarlo', danger: true })) {
-          await S.deletePayment(b.dataset.delPay);
-          toast('Pago quitado');
+          await deleteWithUndo('payments', b.dataset.delPay, S.deletePayment, 'Pago quitado');
           render();
         }
       }));
@@ -2007,15 +2077,15 @@ function viewExpenseForm({ expenseId, msiId, cardId }) {
         if (msiId && !st.isMsi) await S.deleteMsi(msiId);
         if (st.isMsi) await S.saveMsi({ ...item, months: st.months, ...(msiId ? { id: msiId } : {}) });
         else await S.saveExpense({ ...item, ...(expenseId ? { id: expenseId } : {}) });
-        toast(editing ? 'Cambios guardados' : 'Gasto anotado', true);
+        const note = budgetNote(item.category, item.date);
+        toast(note || (editing ? 'Cambios guardados' : 'Gasto anotado'), !note);
         back();
       });
 
       root.querySelector('#del')?.addEventListener('click', async () => {
-        if (await confirmModal({ title: st.isMsi ? '¿Borrar esta compra a meses?' : '¿Borrar este gasto?', text: 'No se puede deshacer.', ok: 'Sí, borrar', danger: true })) {
-          if (msiId) await S.deleteMsi(msiId); else await S.deleteExpense(expenseId);
-          toast('Borrado');
+        if (await confirmModal({ title: st.isMsi ? '¿Borrar esta compra a meses?' : '¿Borrar este gasto?', text: 'Tendrás unos segundos para deshacerlo.', ok: 'Sí, borrar', danger: true })) {
           back();
+          if (msiId) await deleteWithUndo('msi', msiId, S.deleteMsi); else await deleteWithUndo('expenses', expenseId, S.deleteExpense);
         }
       });
     },
@@ -2540,8 +2610,8 @@ function viewFixedForm(id) {
           back();
         });
         box.querySelector('#del')?.addEventListener('click', async () => {
-          if (await confirmModal({ title: `¿Borrar ${ex.name}?`, text: 'Deja de avisarte. Los movimientos que ya registraste no se borran.', ok: 'Sí, borrar', danger: true })) {
-            await S.deleteRecurring(ex.id); toast('Borrado'); back();
+          if (await confirmModal({ title: `¿Borrar ${ex.name}?`, text: 'Deja de avisarte (tendrás unos segundos para deshacerlo). Los movimientos que ya registraste no se borran.', ok: 'Sí, borrar', danger: true })) {
+            back(); await deleteWithUndo('recurring', ex.id, S.deleteRecurring);
           }
         });
       };
@@ -2558,6 +2628,7 @@ function viewSettings() {
     html: `${topbar('Ajustes', { backBtn: false })}
       <h2>Categorías</h2>
       <a class="panel" href="#/categorias"><div class="row between"><span>Categorías de gastos</span><span class="chev">${icon('chevR')}</span></div></a>
+      <a class="panel" href="#/presupuestos"><div class="row between"><span>Presupuestos mensuales</span><span class="chev">${icon('chevR')}</span></div></a>
       <a class="panel" href="#/etiquetas"><div class="row between"><span>Etiquetas</span><span class="chev">${icon('chevR')}</span></div></a>
 
       <h2>Fijos</h2>
@@ -2696,6 +2767,7 @@ function route() {
   if (p[0] === 'grafica') return viewSpendingChart();
   if (p[0] === 'saldo') return viewBalanceTrend();
   if (p[0] === 'uso') return viewCreditUsage(p[1]);
+  if (p[0] === 'presupuestos') return viewBudgets();
   if (p[0] === 'categorias') return viewCategories();
   if (p[0] === 'ajustes') return viewSettings();
   return notFound();
