@@ -11,6 +11,7 @@ import { nameError } from './categories.js';
 import { categoryIconName } from './category-icons.js';
 import * as K from './lock.js';
 import * as U from './spending.js';
+import * as BL from './balance.js';
 
 const APP_VERSION = '0.1.0';
 const COLORS = ['#0B4EA2', '#C8102E', '#1E7B4B', '#5B2A86', '#E06A00', '#59636E', '#A8862A', '#00807F', '#D6336C', '#5D6D7E'];
@@ -927,6 +928,7 @@ function viewReports() {
   return {
     html: `${topbar('Reportes')}
       <a class="panel gf-link" href="#/grafica"><div class="row between"><span class="row" style="gap:.7rem">${icon('chart')}<span><b>Gráfica de gastos</b><br><span class="small muted">Por categoría o etiqueta, con dona y barras</span></span></span>${icon('chevR')}</div></a>
+      <a class="panel gf-link" href="#/saldo"><div class="row between"><span class="row" style="gap:.7rem">${icon('chart')}<span><b>Evolución del saldo</b><br><span class="small muted">Cómo ha crecido o bajado tu dinero</span></span></span>${icon('chevR')}</div></a>
       <div class="segmented3">${[['mes', 'Mes'], ['anio', 'Año'], ['todo', 'Todo']].map(([k, v]) => `<button class="choice" data-kind="${k}" aria-pressed="${k === kind}">${v}</button>`).join('')}</div>
       ${kind === 'todo' ? `<h2 style="text-align:center">${label}</h2>` : `<div class="row between" style="margin:.8rem 0">
         <button class="icon-btn" data-step="-1" aria-label="Anterior" ${atStart ? 'disabled' : ''}>${icon('chevL')}</button><b style="font-size:1.2rem">${label}</b>
@@ -983,6 +985,81 @@ function wireMonthBars(root) {
     const go = () => { const tip = h.closest('.panel').querySelector('.mb-tip'); if (tip) tip.textContent = h.dataset.tip; };
     h.addEventListener('pointerenter', go); h.addEventListener('click', go); h.addEventListener('focus', go);
   });
+}
+
+// ---------- Evolución del saldo total ----------
+let bk = '90d';
+function viewBalanceTrend() {
+  const d = data();
+  const t = today();
+  const firstDate = L.movements(d).reduce((m, x) => (!m || x.date < m ? x.date : m), '');
+  const full = BL.balanceSeries(d, BL.balanceFrom(bk, t, firstDate), t);
+  const step = Math.ceil(full.length / 140);
+  const pts = full.filter((_, i) => i % step === (full.length - 1) % step);
+  const vals = pts.map((x) => x.balance);
+  const ax = BL.niceRange(Math.min(...vals), Math.max(...vals));
+  const W = 340, H = 210, L0 = 44, R0 = 8, top = 8, ch = H - top - 24, cw = W - L0 - R0;
+  const xOf = (i) => L0 + (pts.length === 1 ? cw : (i / (pts.length - 1)) * cw);
+  const yOf = (v) => top + ch - ((v - ax.lo) / (ax.hi - ax.lo)) * ch;
+  const line = pts.map((x, i) => `${i ? 'L' : 'M'}${xOf(i).toFixed(1)} ${yOf(x.balance).toFixed(1)}`).join('');
+  const area = `${line}L${xOf(pts.length - 1).toFixed(1)} ${top + ch}L${L0} ${top + ch}Z`;
+  const grid = ax.marks.map((v) => `<line x1="${L0}" x2="${W - R0}" y1="${yOf(v).toFixed(1)}" y2="${yOf(v).toFixed(1)}" class="gf-grid${v === ax.lo ? ' base' : ''}"/><text x="${L0 - 5}" y="${(yOf(v) + 3).toFixed(1)}" text-anchor="end" class="gf-ax">${U.shortMoney(v / 100)}</text>`).join('');
+  const nx = 4;
+  const xl = Array.from({ length: nx + 1 }, (_, k) => {
+    const i = Math.round((k / nx) * (pts.length - 1));
+    const [y, m, dd] = pts[i].date.split('-');
+    const txt = bk === '1y' || bk === 'todo' ? `${MES3[Number(m) - 1].toLowerCase()} ${y.slice(2)}` : `${Number(dd)} ${MES3[Number(m) - 1].toLowerCase()}`;
+    return `<text x="${xOf(i).toFixed(1)}" y="${H - 6}" text-anchor="${k === 0 ? 'start' : k === nx ? 'end' : 'middle'}" class="gf-ax">${txt}</text>`;
+  }).join('');
+  const first = pts[0].balance, lastP = pts[pts.length - 1];
+  return {
+    html: `${topbar('Evolución del saldo')}
+      <div class="gf-periods" role="group" aria-label="Periodo">${BL.BAL_PERIODS.map(([k, v]) => `<button type="button" class="choice" data-bk="${k}" aria-pressed="${bk === k}">${v}</button>`).join('')}</div>
+      <div class="panel bt-panel">
+        <div class="small muted bt-when">HOY</div>
+        <div class="big-num bt-amt"></div>
+        <div class="bt-head"><span class="bt-chip"></span><span class="small muted">vs. inicio del periodo</span></div>
+        <svg class="bt-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Saldo total en el tiempo">
+          <defs><linearGradient id="btg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--s1)" stop-opacity=".35"/><stop offset="1" stop-color="var(--s1)" stop-opacity="0"/></linearGradient></defs>
+          ${grid}${xl}
+          <path d="${area}" fill="url(#btg)"/>
+          <path d="${line}" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+          <line class="bt-cross" y1="${top}" y2="${top + ch}" x1="0" x2="0" style="display:none"/>
+          <circle class="bt-dot" r="5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2" cx="0" cy="0" style="display:none"/>
+        </svg>
+        <p class="small muted" style="margin:.4rem 0 0">Toca la gráfica y desliza el dedo para ver el saldo de cada día. Suma tus cuentas activas; las compras con tarjeta de crédito bajan el saldo hasta que las pagas.</p>
+      </div>`,
+    mount(root) {
+      root.querySelectorAll('[data-bk]').forEach((b) => b.addEventListener('click', () => { bk = b.dataset.bk; render(); }));
+      const amt = root.querySelector('.bt-amt'), when = root.querySelector('.bt-when'), chip = root.querySelector('.bt-chip');
+      const svg = root.querySelector('.bt-svg'), cross = root.querySelector('.bt-cross'), dot = root.querySelector('.bt-dot');
+      const show = (i, live) => {
+        const p = pts[i];
+        amt.textContent = B.fmtMoney(p.balance);
+        when.textContent = live ? dayHead(p.date) : 'HOY';
+        const diff = p.balance - first;
+        const pc = first !== 0 ? ` (${diff >= 0 ? '+' : '−'}${Math.abs(Math.round((diff / Math.abs(first)) * 100))}%)` : '';
+        chip.className = `bt-chip ${diff >= 0 ? 'up' : 'down'}`;
+        chip.textContent = `${diff >= 0 ? '▲' : '▼'} ${B.fmtMoney(Math.abs(diff))}${pc}`;
+        if (live) {
+          const x = xOf(i);
+          cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.style.display = '';
+          dot.setAttribute('cx', x); dot.setAttribute('cy', yOf(p.balance)); dot.style.display = '';
+        } else { cross.style.display = 'none'; dot.style.display = 'none'; }
+      };
+      show(pts.length - 1, false);
+      const at = (e) => {
+        const r = svg.getBoundingClientRect();
+        const x = ((e.clientX - r.left) / r.width) * W;
+        const i = Math.round(((x - L0) / cw) * (pts.length - 1));
+        show(Math.max(0, Math.min(pts.length - 1, i)), true);
+      };
+      svg.addEventListener('pointerdown', (e) => { svg.setPointerCapture?.(e.pointerId); at(e); });
+      svg.addEventListener('pointermove', (e) => { at(e); });
+      const end = () => show(pts.length - 1, false);
+      svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end); svg.addEventListener('pointerleave', end);
+    },
+  };
 }
 
 // ---------- Gráfica de gastos por categoría o etiqueta ----------
@@ -2516,6 +2593,7 @@ function route() {
   if (p[0] === 'msi' && p[2] === 'editar') return viewExpenseForm({ msiId: p[1] });
   if (p[0] === 'msi') return viewMsiList();
   if (p[0] === 'grafica') return viewSpendingChart();
+  if (p[0] === 'saldo') return viewBalanceTrend();
   if (p[0] === 'categorias') return viewCategories();
   if (p[0] === 'ajustes') return viewSettings();
   return notFound();
