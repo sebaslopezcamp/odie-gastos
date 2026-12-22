@@ -678,3 +678,6 @@ body.privacy #app, body.privacy #tabbar, body.privacy #modal-root { visibility: 
 .acc-name { font-size: 1.05rem; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acc-bal { font-size: 1.6rem; font-weight: 700; margin-top: .45rem; letter-spacing: -.01em; }
 .carousel .slide.col > .panel { margin-bottom: 0; }
+.acc-car { margin-top: 1rem; }
+.carousel .slide.col { gap: .45rem; }
+.carousel .slide.col > .panel + .panel { margin-top: 0; }
