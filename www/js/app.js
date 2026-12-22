@@ -2047,10 +2047,54 @@ function pendingFixedHtml(d, t) {
         <b class="nowrap ${rule.type === 'income' ? 'pos-text' : 'neg-text'}">${rule.type === 'income' ? '+' : '−'}${B.fmtMoney(rule.amount)}</b></div>
       <div class="btn-row">
         <button class="btn" data-fx="ok" data-rid="${rule.id}" data-date="${date}">Confirmar</button>
-        <button class="btn secondary" data-fx="amt" data-rid="${rule.id}" data-date="${date}">Otro monto</button>
+        <button class="btn secondary" data-fx="amt" data-rid="${rule.id}" data-date="${date}">Editar</button>
       </div>
       <button class="btn ghost" data-fx="skip" data-rid="${rule.id}" data-date="${date}">Omitir esta vez</button>
     </div>`).join('')}`;
+}
+
+/** Para confirmar un fijo con otro monto y/o en otra cuenta (solo esta vez; el movimiento fijo no cambia). */
+function fixedEditModal(rule) {
+  return new Promise((resolve) => {
+    const d = data();
+    const income = rule.type === 'income';
+    const curCard = rule.cardId || '';
+    const curAcc = rule.accountId || '';
+    let target = curCard ? { cardId: curCard } : { accountId: curAcc };
+    const accs = d.accounts.filter((a) => !a.archived || a.id === curAcc);
+    const chips = accs.map((a) => `<button type="button" class="choice" data-acc="${a.id}" aria-pressed="${!curCard && a.id === curAcc}">${badgeFor(a, false, true)}${esc(a.name)}</button>`).join('')
+      + (income ? '' : d.cards.map((c) => `<button type="button" class="choice" data-card="${c.id}" aria-pressed="${c.id === curCard}">${badgeFor(c, true, true)}${esc(c.name)} <span class="small muted">(crédito)</span></button>`).join(''));
+    const root = document.getElementById('modal-root');
+    root.innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true">
+        <h3>${esc(rule.name)}</h3>
+        <label class="field" id="m-amount"><span class="label">Monto</span>
+          <div class="money-input"><span>$</span><input type="text" inputmode="decimal" name="amount" value="${esc((rule.amount / 100).toFixed(2).replace(/\.00$/, ''))}" autocomplete="off"></div>
+          <div class="err">Escribe una cantidad válida, por ejemplo 350.50</div></label>
+        <div class="field" id="m-acc"><span class="label">${income ? '¿A qué cuenta entró?' : '¿De qué cuenta salió?'}</span><div class="choices">${chips}</div></div>
+        <button class="btn" type="button" data-ok>Registrar</button>
+        <button class="btn ghost" type="button" data-no>Cancelar</button>
+      </div></div>`;
+    const close = (v) => { root.innerHTML = ''; resolve(v); };
+    const input = root.querySelector('input[name=amount]');
+    root.querySelectorAll('[data-acc]').forEach((b) => b.addEventListener('click', () => {
+      target = { accountId: b.dataset.acc };
+      root.querySelectorAll('[data-acc],[data-card]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    }));
+    root.querySelectorAll('[data-card]').forEach((b) => b.addEventListener('click', () => {
+      target = { cardId: b.dataset.card };
+      root.querySelectorAll('[data-acc],[data-card]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    }));
+    dropdownize(root.querySelector('#m-acc .choices'), 'Elige una cuenta');
+    formatAllMoney(root);
+    input.addEventListener('input', () => root.querySelector('#m-amount').classList.remove('error'));
+    root.querySelector('[data-ok]').addEventListener('click', () => {
+      const amount = B.parseMoney(input.value);
+      if (!(amount > 0)) { root.querySelector('#m-amount').classList.add('error'); return; }
+      close({ amount, target });
+    });
+    root.querySelector('[data-no]').addEventListener('click', () => close(null));
+    root.querySelector('.modal-backdrop').addEventListener('click', (e) => { if (e.target.classList.contains('modal-backdrop')) close(null); });
+  });
 }
 
 function mountPendingFixed(root) {
@@ -2061,12 +2105,9 @@ function mountPendingFixed(root) {
     if (b.dataset.fx === 'ok') { await S.confirmRecurring(rid, date); toast('Registrado', true); }
     else if (b.dataset.fx === 'skip') { await S.skipRecurring(rid, date); toast('Omitido'); }
     else {
-      const v = await promptModal({
-        title: `¿Cuánto fue de ${rule.name}?`, ok: 'Registrar', max: 14, mode: 'decimal', value: (rule.amount / 100).toFixed(2).replace(/\.00$/, ''),
-        validate: (x) => (!(B.parseMoney(x) > 0) ? 'Escribe una cantidad válida, por ejemplo 350.50' : ''),
-      });
-      if (v === null) return;
-      await S.confirmRecurring(rid, date, B.parseMoney(v));
+      const r = await fixedEditModal(rule);
+      if (!r) return;
+      await S.confirmRecurring(rid, date, r.amount, r.target);
       toast('Registrado', true);
     }
     render();
@@ -2085,10 +2126,10 @@ function viewFixed() {
       <div class="amount ${r.type === 'income' ? 'pos' : 'neg'}">${r.type === 'income' ? '+' : '−'}${B.fmtMoney(r.amount)}</div></a>`;
   }).join('');
   return {
-    html: `${topbar('Gastos fijos')}
+    html: `${topbar('Movimientos fijos')}
       <p class="muted">Lo que se repite (renta, suscripciones, nómina). Cuando llega la fecha, aparece en Inicio como pendiente y tú lo confirmas.</p>
-      ${rows ? `<div class="panel tight">${rows}</div>` : '<div class="panel empty"><p>Todavía no tienes gastos fijos.</p></div>'}
-      <div class="section-actions"><a class="btn" href="#/fijo-nuevo">${icon('plus')} Nuevo gasto fijo</a></div>`,
+      ${rows ? `<div class="panel tight">${rows}</div>` : '<div class="panel empty"><p>Todavía no tienes movimientos fijos.</p></div>'}
+      <div class="section-actions"><a class="btn" href="#/fijo-nuevo">${icon('plus')} Nuevo movimiento fijo</a></div>`,
   };
 }
 
@@ -2097,7 +2138,7 @@ function viewFixedForm(id) {
   const ex = id ? S.getRecurring(id) : null;
   if (id && !ex) return notFound();
   if (!d.accounts.length && !d.cards.length) {
-    return { html: `${topbar('Nuevo gasto fijo')}<div class="panel empty"><p>Primero crea una cuenta.</p><a class="btn" href="#/cuenta-nueva">${icon('plus')} Crear una cuenta</a></div>` };
+    return { html: `${topbar('Nuevo movimiento fijo')}<div class="panel empty"><p>Primero crea una cuenta.</p><a class="btn" href="#/cuenta-nueva">${icon('plus')} Crear una cuenta</a></div>` };
   }
   const st = {
     type: ex?.type || 'expense', freq: ex?.freq || 'monthly',
@@ -2105,7 +2146,7 @@ function viewFixedForm(id) {
     cardId: ex?.cardId || '', category: ex?.category || '', labels: [...(ex?.labels || [])],
   };
   return {
-    html: `${topbar(ex ? 'Editar gasto fijo' : 'Nuevo gasto fijo')}<div id="ff"></div>`,
+    html: `${topbar(ex ? 'Editar movimiento fijo' : 'Nuevo movimiento fijo')}<div id="ff"></div>`,
     mount(root) {
       const box = root.querySelector('#ff');
       const draw = (keep) => {
@@ -2173,7 +2214,7 @@ function viewFixedForm(id) {
             ...(st.freq === 'twice' ? { day, day2 } : st.freq === 'monthly' ? { day: Number(k.start.slice(8, 10)) } : {}),
           };
           await S.saveRecurring(rule);
-          toast('Gasto fijo guardado', true);
+          toast('Movimiento fijo guardado', true);
           back();
         });
         box.querySelector('#del')?.addEventListener('click', async () => {
@@ -2198,7 +2239,7 @@ function viewSettings() {
       <a class="panel" href="#/etiquetas"><div class="row between"><span>Etiquetas</span><span class="chev">${icon('chevR')}</span></div></a>
 
       <h2>Fijos</h2>
-      <a class="panel" href="#/fijos"><div class="row between"><span>Gastos fijos (renta, suscripciones, nómina)</span><span class="chev">${icon('chevR')}</span></div></a>
+      <a class="panel" href="#/fijos"><div class="row between"><span>Movimientos fijos (renta, suscripciones, nómina)</span><span class="chev">${icon('chevR')}</span></div></a>
 
       <h2>Importar</h2>
       <a class="panel" href="#/importar"><div class="row between"><span>Importar historial de Wallet</span><span class="chev">${icon('chevR')}</span></div></a>

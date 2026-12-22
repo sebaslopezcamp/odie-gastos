@@ -301,15 +301,18 @@ function markDone(rule, date) {
 }
 
 /** Convierte una fecha pendiente en movimiento real. `amount` es opcional (si el monto cambió ese mes). */
-export async function confirmRecurring(id, date, amount) {
+export async function confirmRecurring(id, date, amount, target) {
   const rule = getRecurring(id);
   if (!rule) return null;
   const cents = amount ?? rule.amount;
   const now = Date.now();
-  if (rule.cardId) {
-    state.expenses.push({ id: uid(), ts: now, time: nowTime(), cardId: rule.cardId, date, amount: cents, category: rule.category, desc: rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}) });
+  // `target` (opcional) cambia la cuenta o tarjeta solo para esta vez
+  const cardId = target ? target.cardId : rule.cardId;
+  const accountId = target ? target.accountId : rule.accountId;
+  if (cardId) {
+    state.expenses.push({ id: uid(), ts: now, time: nowTime(), cardId, date, amount: cents, category: rule.category, desc: rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}) });
   } else {
-    state.txs.push({ id: uid(), ts: now, time: nowTime(), type: rule.type, accountId: rule.accountId, amount: cents, date, category: rule.category, payee: rule.payee || rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}), ...(rule.note ? { note: rule.note } : {}) });
+    state.txs.push({ id: uid(), ts: now, time: nowTime(), type: rule.type, accountId, amount: cents, date, category: rule.category, payee: rule.payee || rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}), ...(rule.note ? { note: rule.note } : {}) });
   }
   markDone(rule, date);
   await persist();

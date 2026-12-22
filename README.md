@@ -25,9 +25,9 @@ Las transferencias se unen solas, las entradas sueltas en cuentas con rendimient
 Desde Inicio o Movimientos: gasto por mes, año o todo el historial, por categoría y comercio, comparado con el periodo anterior, gráfica de 12 meses y
 evolución de rendimientos. En Movimientos se puede buscar y filtrar por tipo, cuenta, categoría, etiqueta y fechas.
 
-## Gastos fijos
+## Movimientos fijos
 
-Ajustes → **Gastos fijos**: renta, suscripciones, nómina… (cada mes, dos veces al mes, cada 2 semanas, cada semana o cada año). Cuando llega la fecha aparecen
+Ajustes → **Movimientos fijos**: renta, suscripciones, nómina… (cada mes, dos veces al mes, cada 2 semanas, cada semana o cada año). Cuando llega la fecha aparecen
 en Inicio como **Por confirmar**: los confirmas, cambias el monto de ese mes u omites esa vez. Se muestran hasta 45 días atrás si no los confirmaste.
 
 ## Avisos
