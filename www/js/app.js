@@ -724,10 +724,8 @@ function viewHome() {
       </a>`);
     }
     credit = `<h2>Pagos de tarjetas</h2>
-      ${pend.length ? '' : `<div class="banner ok" style="margin-bottom:.9rem">${icon('check')}<span>No tienes pagos pendientes de tarjetas</span></div>`}
       <div class="carousel" data-car="pay">${slides.map((h) => `<div class="slide">${h}</div>`).join('')}</div>
-      ${slides.length > 1 ? `<div class="dots" data-dots="pay" aria-hidden="true">${slides.map((_, i) => `<span class="${i === 0 ? 'on' : ''}"></span>`).join('')}</div>
-      <p class="center small muted" style="margin-top:.2rem">Desliza para ver tus otras tarjetas</p>` : ''}`;
+      ${slides.length > 1 ? `<div class="dots" data-dots="pay" aria-hidden="true">${slides.map((_, i) => `<span class="${i === 0 ? 'on' : ''}"></span>`).join('')}</div>` : ''}`;
   }
 
   // Gasto del mes
