@@ -15,7 +15,6 @@ import * as BL from './balance.js';
 
 const APP_VERSION = '0.1.0';
 const COLORS = ['#0B4EA2', '#C8102E', '#1E7B4B', '#5B2A86', '#E06A00', '#59636E', '#A8862A', '#00807F', '#D6336C', '#5D6D7E'];
-const BANKS = ['BBVA', 'Banamex', 'Santander', 'Banorte', 'HSBC', 'Scotiabank', 'Liverpool', 'Nu', 'Amex'];
 const MONTH_OPTIONS = [3, 6, 9, 12, 18, 24];
 
 const app = document.getElementById('app');
@@ -1945,9 +1944,14 @@ function viewCardForm(id) {
     html: `${topbar(existing ? 'Editar tarjeta' : 'Nueva tarjeta')}
       <form id="f" novalidate>
         <label class="field" id="f-name"><span class="label">Nombre de la tarjeta</span>
-          <input type="text" name="name" value="${esc(existing?.name || '')}" placeholder="Ej. BBVA Oro" autocomplete="off">
-          <div class="choices" style="margin-top:.5rem">${BANKS.map((b) => `<button type="button" class="choice" data-bank="${esc(b)}">${esc(b)}</button>`).join('')}</div>
+          <input type="text" name="name" value="${esc(existing?.name || '')}" placeholder="Nombre" autocomplete="off">
           <div class="err">Ponle un nombre a la tarjeta</div>
+        </label>
+
+        <label class="field"><span class="label">Límite de crédito <span class="muted small">(opcional)</span></span>
+          <div class="money-input"><span>$</span><input type="text" inputmode="decimal" name="limit" placeholder="0.00" value="${esc(existing?.limit ? centsToText(existing.limit) : '')}" autocomplete="off"></div>
+          <div class="hint">Lo que te prestó el banco. Está en tu contrato o en la app del banco.</div>
+          <div class="err" id="limit-err">Escribe una cantidad válida, por ejemplo 30000</div>
         </label>
 
         <label class="field"><span class="label">Últimos 4 números <span class="muted small">(opcional)</span></span>
@@ -1978,7 +1982,6 @@ function viewCardForm(id) {
         const cutoff = B.statementCutoffFor(card, today());
         preview.innerHTML = `Por ejemplo: lo que compres del ${B.fmtDate(B.periodStart(card, cutoff))} al ${B.fmtDate(cutoff)} se paga antes del <b>${B.fmtDate(B.dueDateFor(card, cutoff))}</b>.`;
       };
-      root.querySelectorAll('[data-bank]').forEach((b) => b.addEventListener('click', () => { f.name.value = b.dataset.bank; root.querySelector('#f-name').classList.remove('error'); }));
       bindIconPicker(root, (n) => { st.icon = n; });
       bindColors(root, st);
       root.querySelectorAll('[data-dayfield]').forEach((btn) => btn.addEventListener('click', () => {
@@ -1988,6 +1991,7 @@ function viewCardForm(id) {
           onPick: (n) => { input.value = n; btn.querySelector('.date-text').textContent = `Día ${n}`; update(); },
         });
       }));
+      f.limit.addEventListener('input', () => f.limit.closest('.field').classList.remove('error'));
       f.last4.addEventListener('input', () => { f.last4.value = f.last4.value.replace(/\D/g, '').slice(0, 4); });
       update();
 
@@ -1995,9 +1999,12 @@ function viewCardForm(id) {
         e.preventDefault();
         const name = f.name.value.trim();
         if (!name) { root.querySelector('#f-name').classList.add('error'); f.name.focus(); return; }
+        const rawLimit = f.limit.value.trim();
+        const limit = rawLimit === '' ? 0 : B.parseMoney(rawLimit);
+        if (Number.isNaN(limit) || limit < 0) { f.limit.closest('.field').classList.add('error'); f.limit.focus(); return; }
         await S.saveCard({
           ...(existing ? { id: existing.id } : { since: today() }),
-          name, last4: f.last4.value, color: st.color, icon: st.icon || undefined,
+          name, last4: f.last4.value, limit: limit || undefined, color: st.color, icon: st.icon || undefined,
           cutoffDay: +f.cutoffDay.value, dueDay: +f.dueDay.value,
         });
         toast('Tarjeta guardada', true);

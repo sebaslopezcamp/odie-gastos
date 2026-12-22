@@ -11,7 +11,7 @@ export const DATA_VERSION = 2;
 function emptyState() {
   return {
     version: DATA_VERSION,
-    cards: [],     // tarjetas de crédito: { id, name, last4, color, cutoffDay, dueDay }
+    cards: [],     // tarjetas de crédito: { id, name, last4, limit (centavos, opcional), color, cutoffDay, dueDay }
     accounts: [],  // cuentas que no son de crédito: { id, name, type, color, opening (centavos) }
     txs: [],       // movimientos de esas cuentas: ver ledger.js
     labels: [],    // etiquetas (nombres)
