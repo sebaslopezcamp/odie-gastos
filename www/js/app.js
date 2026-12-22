@@ -10,6 +10,7 @@ import { icon } from './icons.js';
 import { nameError } from './categories.js';
 import { categoryIconName } from './category-icons.js';
 import * as K from './lock.js';
+import * as U from './spending.js';
 
 const APP_VERSION = '0.1.0';
 const COLORS = ['#0B4EA2', '#C8102E', '#1E7B4B', '#5B2A86', '#E06A00', '#59636E', '#A8862A', '#00807F', '#D6336C', '#5D6D7E'];
@@ -937,6 +938,7 @@ function viewReports() {
 
   return {
     html: `${topbar('Reportes')}
+      <a class="panel gf-link" href="#/grafica"><div class="row between"><span class="row" style="gap:.7rem">${icon('chart')}<span><b>Gráfica de gastos</b><br><span class="small muted">Por categoría o etiqueta, con dona y barras</span></span></span>${icon('chevR')}</div></a>
       <div class="segmented3">${[['mes', 'Mes'], ['anio', 'Año'], ['todo', 'Todo']].map(([k, v]) => `<button class="choice" data-kind="${k}" aria-pressed="${k === kind}">${v}</button>`).join('')}</div>
       ${kind === 'todo' ? `<h2 style="text-align:center">${label}</h2>` : `<div class="row between" style="margin:.8rem 0">
         <button class="icon-btn" data-step="-1" aria-label="Anterior" ${atStart ? 'disabled' : ''}>${icon('chevL')}</button><b style="font-size:1.2rem">${label}</b>
@@ -958,6 +960,127 @@ function viewReports() {
         render();
       }));
       root.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => { rp.anchor = step(Number(b.dataset.step)); render(); }));
+    },
+  };
+}
+
+// ---------- Gráfica de gastos por categoría o etiqueta ----------
+let gf = { by: 'category', kind: '12w', sel: null, bar: null };
+
+const slotColor = (it) => (it.other ? 'var(--s-o)' : `var(--s${it.slot + 1})`);
+function arcPath(cx, cy, R, r, a0, a1) {
+  const pt = (rad, a) => [cx + rad * Math.sin(a), cy - rad * Math.cos(a)];
+  const big = a1 - a0 > Math.PI ? 1 : 0;
+  const [x0, y0] = pt(R, a0), [x1, y1] = pt(R, a1), [x2, y2] = pt(r, a1), [x3, y3] = pt(r, a0);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${R} ${R} 0 ${big} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}L${x2.toFixed(2)} ${y2.toFixed(2)}A${r} ${r} 0 ${big} 0 ${x3.toFixed(2)} ${y3.toFixed(2)}Z`;
+}
+
+function viewSpendingChart() {
+  const d = data();
+  const t = today();
+  const movs = L.movements(d);
+  const first = movs.reduce((m, x) => (!m || x.date < m ? x.date : m), '') || t;
+  const win = U.periodWindow(gf.kind, t, first);
+  const order = U.colorOrder(movs, gf.by);
+  const bd = U.breakdown(movs, { from: win.from, to: win.to, by: gf.by }, order);
+  if (gf.sel && !bd.items.some((i) => i.key === gf.sel && !i.other)) gf.sel = null;
+  const selItem = bd.items.find((i) => i.key === gf.sel);
+  const bars = U.fillBars(movs, win, { by: gf.by, key: gf.sel });
+  if (gf.bar === null || gf.bar >= bars.length) gf.bar = bars.length - 1;
+  const pct = (v) => `${Math.round((v / (bd.total || 1)) * 100)}%`;
+  const kindName = U.PERIODS.find(([k]) => k === gf.kind)[1];
+  const periodTitle = { '7d': 'Últimos 7 días', '30d': 'Últimos 30 días', mes: 'Este mes', '12w': 'Últimas 12 semanas', '6m': 'Últimos 6 meses', '1y': 'Último año', todo: 'Todo el historial' }[gf.kind];
+
+  // Dona
+  const CX = 120, R = 112, r = 72;
+  let slices = '';
+  if (bd.total > 0) {
+    if (bd.items.length === 1) {
+      const it = bd.items[0];
+      slices = `<circle class="gf-seg" data-key="${esc(it.key)}" cx="${CX}" cy="${CX}" r="${(R + r) / 2}" fill="none" stroke="${slotColor(it)}" stroke-width="${R - r}" ${it.other ? '' : 'tabindex="0" role="button"'} aria-label="${esc(it.key)}: ${B.fmtMoney(it.total)}"/>`;
+    } else {
+      let a = 0;
+      slices = bd.items.map((it) => {
+        const a1 = a + (it.total / bd.total) * Math.PI * 2;
+        const dim = gf.sel && gf.sel !== it.key ? ' dim' : '';
+        const path = `<path class="gf-seg${dim}" data-key="${esc(it.key)}" d="${arcPath(CX, CX, R, r, a, a1)}" fill="${slotColor(it)}" stroke="var(--surface)" stroke-width="2" ${it.other ? '' : 'tabindex="0" role="button"'} aria-label="${esc(it.key)}: ${B.fmtMoney(it.total)}, ${pct(it.total)}"/>`;
+        a = a1;
+        return path;
+      }).join('');
+    }
+  }
+  const cTitle = selItem ? selItem.key : 'Todo';
+  const cAmt = selItem ? selItem.total : bd.total;
+  const donut = bd.total > 0 ? `<svg class="gf-donut" viewBox="0 0 240 240" role="img" aria-label="Gasto por ${gf.by === 'label' ? 'etiqueta' : 'categoría'}">${slices}
+      <text x="${CX}" y="${CX - 8}" text-anchor="middle" class="gf-ct">${esc(cTitle.length > 18 ? `${cTitle.slice(0, 17)}…` : cTitle)}</text>
+      <text x="${CX}" y="${CX + 18}" text-anchor="middle" class="gf-cv">${B.fmtMoney(cAmt)}</text>
+      ${selItem ? `<text x="${CX}" y="${CX + 38}" text-anchor="middle" class="gf-ct">${pct(selItem.total)}</text>` : ''}</svg>` : '';
+
+  const legend = bd.items.map((it) => `<${it.other ? 'div' : 'button type="button"'} class="gf-row${gf.sel === it.key ? ' on' : ''}" ${it.other ? '' : `data-key="${esc(it.key)}" aria-pressed="${gf.sel === it.key}"`}>
+      <i style="background:${slotColor(it)}"></i><span class="gf-name">${esc(it.key)}</span><span class="gf-val"><b>${B.fmtMoney(it.total)}</b><span class="muted small"> ${pct(it.total)}</span></span></${it.other ? 'div' : 'button'}>`).join('');
+
+  // Barras en el tiempo
+  const axis = U.niceAxis(Math.max(0, ...bars.map((b) => b.total)));
+  const W = 340, H = 150, L0 = 34, top = 6, ch = H - top - 26;
+  const bw = (W - L0) / bars.length;
+  const barW = Math.min(22, Math.max(3, bw * 0.62));
+  const barColor = selItem ? slotColor(selItem) : 'var(--primary)';
+  const yOf = (v) => top + ch - (v / axis.top) * ch;
+  const grid = axis.marks.map((v) => `<line x1="${L0}" x2="${W}" y1="${yOf(v)}" y2="${yOf(v)}" class="gf-grid${v === 0 ? ' base' : ''}"/><text x="${L0 - 5}" y="${yOf(v) + 3}" text-anchor="end" class="gf-ax">${U.shortMoney(v / 100)}</text>`).join('');
+  const step = Math.ceil(bars.length / 6);
+  const label = (b) => (win.bucket === 'month' ? MES3[Number(b.from.slice(5, 7)) - 1].toLowerCase() : `${Number(b.from.slice(8))}/${Number(b.from.slice(5, 7))}`);
+  const barEls = bars.map((b, i) => {
+    const h = Math.max(b.total > 0 ? 2 : 0, ch - (yOf(b.total) - top));
+    const x = L0 + i * bw + (bw - barW) / 2;
+    const rr = Math.min(4, barW / 2, h);
+    const path = h > 0 ? `<path class="gf-bar${i === gf.bar ? ' on' : ''}" data-i="${i}" d="M${x} ${top + ch}V${top + ch - h + rr}Q${x} ${top + ch - h} ${x + rr} ${top + ch - h}H${x + barW - rr}Q${x + barW} ${top + ch - h} ${x + barW} ${top + ch - h + rr}V${top + ch}Z" fill="${barColor}"/>` : '';
+    const lab = i % step === 0 ? `<text x="${L0 + i * bw + bw / 2}" y="${H - 8}" text-anchor="middle" class="gf-ax">${label(b)}</text>` : '';
+    return `${path}${lab}<rect class="gf-hit" data-i="${i}" x="${L0 + i * bw}" y="${top}" width="${bw}" height="${ch}" fill="transparent" tabindex="0" role="button" aria-label="${esc(rangeText(b))}: ${B.fmtMoney(b.total)}"/>`;
+  }).join('');
+  function rangeText(b) { return b.from === b.to ? dayHead(b.from) : `${dayHead(b.from)} – ${dayHead(b.to)}`; }
+  const chart = `<div class="panel gf-chart"><div class="gf-tip" id="gf-tip"></div>
+      <svg viewBox="0 0 ${W} ${H}" width="100%" role="group" aria-label="Gasto en el tiempo">${grid}${barEls}</svg>
+      <div class="small muted"><span class="gf-key" style="background:${barColor}"></span>${selItem ? esc(selItem.key) : 'Gastos'}</div></div>`;
+
+  const noKey = !selItem || selItem.key === U.NONE_CAT || selItem.key === U.NONE_LABEL;
+  const recCount = selItem ? selItem.count : bd.count;
+  const q = { type: 'expense', from: win.from, to: win.to, ...(selItem && !noKey ? { [gf.by === 'label' ? 'label' : 'cat']: selItem.key } : {}) };
+  const recBtn = recCount && (!selItem || !noKey) ? `<a class="btn secondary" href="#/movimientos?${new URLSearchParams(q)}">Ver ${recCount} movimiento${recCount === 1 ? '' : 's'}</a>` : '';
+
+  return {
+    html: `${topbar('Gráfica de gastos')}
+      <div class="segmented3 two">${[['category', 'Categorías'], ['label', 'Etiquetas']].map(([k, v]) => `<button class="choice" data-by="${k}" aria-pressed="${gf.by === k}">${v}</button>`).join('')}</div>
+      <div class="gf-periods" role="group" aria-label="Periodo">${U.PERIODS.map(([k, v]) => `<button type="button" class="choice" data-kind="${k}" aria-pressed="${gf.kind === k}">${v}</button>`).join('')}</div>
+      <div class="gf-title"><b>${periodTitle.toUpperCase()}</b><span class="muted small">${dayHead(win.from)} – ${dayHead(win.to)}</span></div>
+      ${bd.total > 0 ? `<div class="panel gf-donut-wrap">${donut}</div>
+        <div class="panel tight gf-legend">${legend}</div>
+        ${chart}
+        ${recBtn}
+        <p class="small muted center" style="margin-top:1rem">Solo gastos. Las compras a meses sin intereses cuentan completas el día de la compra. Los pagos de tarjeta y las transferencias no cuentan.</p>`
+        : `<div class="panel empty"><div class="ic-big">${icon('chart')}</div><p>No hay gastos en este periodo (${esc(kindName.toLowerCase())}).</p></div>`}`,
+    mount(root) {
+      root.querySelectorAll('[data-by]').forEach((b) => b.addEventListener('click', () => { gf.by = b.dataset.by; gf.sel = null; gf.bar = null; render(); }));
+      root.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => { gf.kind = b.dataset.kind; gf.bar = null; render(); }));
+      root.querySelectorAll('[data-key]').forEach((el) => {
+        const pick = () => { gf.sel = gf.sel === el.dataset.key ? null : el.dataset.key; render(); };
+        el.addEventListener('click', pick);
+        el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+      });
+      const tip = root.querySelector('#gf-tip');
+      const show = (i) => {
+        gf.bar = i;
+        root.querySelectorAll('.gf-bar').forEach((p) => p.classList.toggle('on', Number(p.dataset.i) === i));
+        if (!tip) return;
+        tip.innerHTML = '';
+        const v = document.createElement('b'); v.textContent = B.fmtMoney(bars[i].total);
+        const r2 = document.createElement('span'); r2.className = 'muted small'; r2.textContent = ` · ${rangeText(bars[i])}`;
+        tip.append(v, r2);
+      };
+      if (tip) show(gf.bar);
+      root.querySelectorAll('.gf-hit').forEach((h) => {
+        const go = () => show(Number(h.dataset.i));
+        h.addEventListener('pointerenter', go); h.addEventListener('click', go); h.addEventListener('focus', go);
+      });
     },
   };
 }
@@ -2371,6 +2494,7 @@ function route() {
   if (p[0] === 'gasto' && p[2] === 'editar') return viewExpenseForm({ expenseId: p[1] });
   if (p[0] === 'msi' && p[2] === 'editar') return viewExpenseForm({ msiId: p[1] });
   if (p[0] === 'msi') return viewMsiList();
+  if (p[0] === 'grafica') return viewSpendingChart();
   if (p[0] === 'categorias') return viewCategories();
   if (p[0] === 'ajustes') return viewSettings();
   return notFound();
