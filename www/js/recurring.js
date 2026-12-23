@@ -70,3 +70,23 @@ export function nextDate(rule, today) {
   const hi = addDays(today, 400);
   return occurrences(rule, addDays(today, 1), hi)[0] || null;
 }
+
+/** Veces que ocurre al mes, en promedio (semanal = 52/12, quincenal = 26/12). */
+export const PER_MONTH = { monthly: 1, twice: 2, biweekly: 26 / 12, weekly: 52 / 12, yearly: 1 / 12 };
+
+/**
+ * Total fijo de ingresos y gastos (en centavos) por periodo: 'month' o 'week'.
+ * Los que ya terminaron no cuentan. Es un promedio: un mes puede traer 4 o 5 semanas.
+ */
+export function fixedTotals(data, today, period = 'month') {
+  const k = period === 'week' ? 12 / 52 : 1;
+  const out = { income: 0, expense: 0 };
+  for (const r of data.recurring || []) {
+    if (!nextDate(r, today)) continue;
+    const v = r.amount * (PER_MONTH[r.freq] || 0) * k;
+    if (r.type === 'income') out.income += v; else out.expense += v;
+  }
+  out.income = Math.round(out.income); out.expense = Math.round(out.expense);
+  out.net = out.income - out.expense;
+  return out;
+}

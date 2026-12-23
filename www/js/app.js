@@ -2513,9 +2513,19 @@ function mountPendingFixed(root) {
   }));
 }
 
+const fixedView = { period: 'month' };
 function viewFixed() {
   const d = data();
   const t = today();
+  const tot = R.fixedTotals(d, t, fixedView.period);
+  const per = fixedView.period === 'week' ? 'a la semana' : 'al mes';
+  const summary = d.recurring.length ? `<div class="segmented3 two" style="margin-bottom:.8rem">${[['month', 'Mensual'], ['week', 'Semanal']].map(([k, v]) => `<button class="choice" data-per="${k}" aria-pressed="${fixedView.period === k}">${v}</button>`).join('')}</div>
+      <div class="panel">
+        <div class="row between"><span class="muted">Ingresos fijos</span><b class="pos-text">+${B.fmtMoney(tot.income)}</b></div>
+        <div class="row between" style="margin-top:.4rem"><span class="muted">Gastos fijos</span><b class="neg-text">−${B.fmtMoney(tot.expense)}</b></div>
+        <div class="row between" style="margin-top:.6rem;padding-top:.6rem;border-top:1px solid var(--line)"><b>Te queda ${per}</b><b class="${tot.net < 0 ? 'neg-text' : 'pos-text'}">${tot.net < 0 ? '−' : ''}${B.fmtMoney(Math.abs(tot.net))}</b></div>
+        <div class="small muted" style="margin-top:.5rem">Es un promedio: un mes tiene entre 4 y 5 semanas.</div>
+      </div>` : '';
   const rows = [...d.recurring].sort((a, b) => a.name.localeCompare(b.name, 'es')).map((r) => {
     const tg = recurTarget(r);
     const next = R.nextDate(r, t);
@@ -2528,8 +2538,12 @@ function viewFixed() {
   return {
     html: `${topbar('Movimientos fijos')}
       <p class="muted">Lo que se repite (renta, suscripciones, nómina). Cuando llega la fecha, aparece en Inicio como pendiente y tú lo confirmas. Si se adelantó, toca “Registrar ya”.</p>
+      ${summary}
       ${rows ? `<div class="panel tight">${rows}</div>` : '<div class="panel empty"><p>Todavía no tienes movimientos fijos.</p></div>'}
       <div class="section-actions"><a class="btn" href="#/fijo-nuevo">${icon('plus')} Nuevo movimiento fijo</a></div>`,
+    mount(root) {
+      root.querySelectorAll('[data-per]').forEach((b) => b.addEventListener('click', () => { fixedView.period = b.dataset.per; render(); }));
+    },
   };
 }
 
