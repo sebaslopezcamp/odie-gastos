@@ -317,19 +317,22 @@ function markDone(rule, date) {
   rule.done = [...new Set([...(rule.done || []), date])].sort().slice(-60);
 }
 
-/** Convierte una fecha pendiente en movimiento real. `amount` es opcional (si el monto cambió ese mes). */
-export async function confirmRecurring(id, date, amount, target) {
+/** Convierte una fecha pendiente en movimiento real. `amount` es opcional (si el monto cambió ese mes).
+ *  `onDate` (opcional) es la fecha real del movimiento cuando se registra antes o después de la fecha programada;
+ *  `date` sigue siendo la ocurrencia que queda marcada como hecha. */
+export async function confirmRecurring(id, date, amount, target, onDate) {
   const rule = getRecurring(id);
   if (!rule) return null;
   const cents = amount ?? rule.amount;
+  const when = onDate || date;
   const now = Date.now();
   // `target` (opcional) cambia la cuenta o tarjeta solo para esta vez
   const cardId = target ? target.cardId : rule.cardId;
   const accountId = target ? target.accountId : rule.accountId;
   if (cardId) {
-    state.expenses.push({ id: uid(), ts: now, time: nowTime(), cardId, date, amount: cents, category: rule.category, desc: rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}) });
+    state.expenses.push({ id: uid(), ts: now, time: nowTime(), cardId, date: when, amount: cents, category: rule.category, desc: rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}) });
   } else {
-    state.txs.push({ id: uid(), ts: now, time: nowTime(), type: rule.type, accountId, amount: cents, date, category: rule.category, payee: rule.payee || rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}), ...(rule.note ? { note: rule.note } : {}) });
+    state.txs.push({ id: uid(), ts: now, time: nowTime(), type: rule.type, accountId, amount: cents, date: when, category: rule.category, payee: rule.payee || rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}), ...(rule.note ? { note: rule.note } : {}) });
   }
   markDone(rule, date);
   await persist();

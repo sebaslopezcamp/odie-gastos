@@ -40,3 +40,12 @@ test('presupuesto: se guarda, se quita con 0 y sigue al renombrar y al borrar la
   await S.setBudget('Gasolina', 100); await S.setBudget('Gasolina', 0);
   assert.deepEqual(S.state.budgets, {});
 });
+
+test('movimiento fijo registrado antes: el movimiento lleva la fecha real y la ocurrencia queda hecha', async () => {
+  S.replaceAll({ ...base, categories: ['Salario'], labels: [], budgets: {}, txs: [], recurring: [
+    { id: 'r1', name: 'Nómina', type: 'income', accountId: 'a', amount: 100000, category: 'Salario', freq: 'weekly', start: '2026-12-03' }] }, { silent: true });
+  await S.confirmRecurring('r1', '2026-12-24', 120000, undefined, '2026-12-23');
+  assert.equal(S.state.txs.length, 1);
+  assert.deepEqual([S.state.txs[0].date, S.state.txs[0].amount], ['2026-12-23', 120000]);
+  assert.ok(S.state.recurring[0].done.includes('2026-12-24'));
+});

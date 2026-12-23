@@ -2516,16 +2516,68 @@ function viewFixed() {
   const rows = [...d.recurring].sort((a, b) => a.name.localeCompare(b.name, 'es')).map((r) => {
     const tg = recurTarget(r);
     const next = R.nextDate(r, t);
-    return `<a class="list-item" href="#/fijo/${r.id}/editar">
-      <div class="grow"><b>${esc(r.name)}</b><div class="small muted">${esc(freqText(r))} · ${esc(tg.name)}${tg.ok ? '' : ' (no disponible)'}</div>
-        <div class="small muted">${next ? `Próximo: ${dayHead(next)}` : 'Terminado'}</div></div>
-      <div class="amount ${r.type === 'income' ? 'pos' : 'neg'}">${r.type === 'income' ? '+' : '−'}${B.fmtMoney(r.amount)}</div></a>`;
+    return `<div class="list-item fx-row"><a class="grow fx-main" href="#/fijo/${r.id}/editar">
+      <b>${esc(r.name)}</b><div class="small muted">${esc(freqText(r))} · ${esc(tg.name)}${tg.ok ? '' : ' (no disponible)'}</div>
+        <div class="small muted">${next ? `Próximo: ${dayHead(next)}` : 'Terminado'}</div></a>
+      <div class="fx-side"><div class="amount ${r.type === 'income' ? 'pos' : 'neg'}">${r.type === 'income' ? '+' : '−'}${B.fmtMoney(r.amount)}</div>
+        ${next && tg.ok ? `<a class="fx-now" href="#/fijo/${r.id}/registrar">Registrar ya</a>` : ''}</div></div>`;
   }).join('');
   return {
     html: `${topbar('Movimientos fijos')}
-      <p class="muted">Lo que se repite (renta, suscripciones, nómina). Cuando llega la fecha, aparece en Inicio como pendiente y tú lo confirmas.</p>
+      <p class="muted">Lo que se repite (renta, suscripciones, nómina). Cuando llega la fecha, aparece en Inicio como pendiente y tú lo confirmas. Si se adelantó, toca “Registrar ya”.</p>
       ${rows ? `<div class="panel tight">${rows}</div>` : '<div class="panel empty"><p>Todavía no tienes movimientos fijos.</p></div>'}
       <div class="section-actions"><a class="btn" href="#/fijo-nuevo">${icon('plus')} Nuevo movimiento fijo</a></div>`,
+  };
+}
+
+// Registrar un movimiento fijo antes de su fecha (por ejemplo, si te pagaron un día antes)
+function viewFixedNow(id) {
+  const d = data();
+  const rule = S.getRecurring(id);
+  if (!rule) return notFound();
+  const t = today();
+  const pend = R.pending(d, t).filter((x) => x.rule.id === id)[0];
+  const occ = pend ? pend.date : R.nextDate(rule, t);
+  if (!occ) return { html: `${topbar('Registrar ya')}<div class="panel empty"><p>Este movimiento fijo ya terminó.</p></div>` };
+  const income = rule.type === 'income';
+  const curCard = rule.cardId || '', curAcc = rule.accountId || '';
+  let target = curCard ? { cardId: curCard } : { accountId: curAcc };
+  const chips = d.accounts.filter((a) => !a.archived || a.id === curAcc).map((a) => `<button type="button" class="choice" data-acc="${a.id}" aria-pressed="${!curCard && a.id === curAcc}">${badgeFor(a, false, true)}${esc(a.name)}</button>`).join('')
+    + (income ? '' : d.cards.map((c) => `<button type="button" class="choice" data-card="${c.id}" aria-pressed="${c.id === curCard}">${badgeFor(c, true, true)}${esc(c.name)} <span class="small muted">(crédito)</span></button>`).join(''));
+  return {
+    html: `${topbar('Registrar ya')}
+      <p class="muted"><b>${esc(rule.name)}</b>: se anota hoy y cuenta como el del ${esc(dayHead(occ))}, así que ese día ya no te lo pedirá en Inicio.</p>
+      <form id="f" novalidate>
+        <label class="field" id="f-amount"><span class="label">Monto</span>
+          <div class="money-input"><span>$</span><input type="text" inputmode="decimal" name="amount" placeholder="0.00" value="${esc((rule.amount / 100).toFixed(2).replace(/\.00$/, ''))}" autocomplete="off"></div>
+          <div class="err">Escribe una cantidad válida, por ejemplo 350.50</div></label>
+        <div class="field" id="f-acc"><span class="label">${income ? '¿A qué cuenta entró?' : '¿De qué cuenta salió?'}</span><div class="choices">${chips}</div></div>
+        <div class="field" id="f-date"><span class="label">Fecha</span>${dateFieldHtml(t)}</div>
+        <button class="btn" type="submit">Registrar</button>
+      </form>`,
+    mount(root) {
+      const f = root.querySelector('#f');
+      root.querySelectorAll('[data-acc]').forEach((b) => b.addEventListener('click', () => {
+        target = { accountId: b.dataset.acc };
+        root.querySelectorAll('[data-acc],[data-card]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      }));
+      root.querySelectorAll('[data-card]').forEach((b) => b.addEventListener('click', () => {
+        target = { cardId: b.dataset.card };
+        root.querySelectorAll('[data-acc],[data-card]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      }));
+      dropdownize(root.querySelector('#f-acc .choices'), 'Elige una cuenta');
+      bindDateField(root.querySelector('#f-date'));
+      formatAllMoney(root);
+      f.amount.addEventListener('input', () => root.querySelector('#f-amount').classList.remove('error'));
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const amount = B.parseMoney(f.amount.value);
+        if (!(amount > 0)) { root.querySelector('#f-amount').classList.add('error'); f.amount.focus(); return; }
+        await S.confirmRecurring(id, occ, amount, target, f.date.value || t);
+        toast('Registrado', true);
+        location.hash = '#/';
+      });
+    },
   };
 }
 
@@ -2755,6 +2807,7 @@ function route() {
   if (p[0] === 'fijos') return viewFixed();
   if (p[0] === 'fijo-nuevo') return viewFixedForm();
   if (p[0] === 'fijo' && p[2] === 'editar') return viewFixedForm(p[1]);
+  if (p[0] === 'fijo' && p[2] === 'registrar') return viewFixedNow(p[1]);
   if (p[0] === 'tarjeta-nueva') return viewCardForm();
   if (p[0] === 'tarjeta' && p[2] === 'editar') return viewCardForm(p[1]);
   if (p[0] === 'tarjeta' && p[2] === 'corte') return viewStatement(p[1], p[3]);
