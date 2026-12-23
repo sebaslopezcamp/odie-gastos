@@ -2552,7 +2552,7 @@ function viewFixedNow(id) {
           <div class="money-input"><span>$</span><input type="text" inputmode="decimal" name="amount" placeholder="0.00" value="${esc((rule.amount / 100).toFixed(2).replace(/\.00$/, ''))}" autocomplete="off"></div>
           <div class="err">Escribe una cantidad válida, por ejemplo 350.50</div></label>
         <div class="field" id="f-acc"><span class="label">${income ? '¿A qué cuenta entró?' : '¿De qué cuenta salió?'}</span><div class="choices">${chips}</div></div>
-        <div class="field" id="f-date"><span class="label">Fecha</span>${dateFieldHtml(t)}</div>
+        <div class="field" id="f-date"><span class="label">Fecha y hora</span>${whenFieldHtml(t, nowTimeStr())}</div>
         <button class="btn" type="submit">Registrar</button>
       </form>`,
     mount(root) {
@@ -2566,14 +2566,14 @@ function viewFixedNow(id) {
         root.querySelectorAll('[data-acc],[data-card]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       }));
       dropdownize(root.querySelector('#f-acc .choices'), 'Elige una cuenta');
-      bindDateField(root.querySelector('#f-date'));
+      bindWhenField(root);
       formatAllMoney(root);
       f.amount.addEventListener('input', () => root.querySelector('#f-amount').classList.remove('error'));
       f.addEventListener('submit', async (e) => {
         e.preventDefault();
         const amount = B.parseMoney(f.amount.value);
         if (!(amount > 0)) { root.querySelector('#f-amount').classList.add('error'); f.amount.focus(); return; }
-        await S.confirmRecurring(id, occ, amount, target, f.date.value || t);
+        await S.confirmRecurring(id, occ, amount, target, f.date.value || t, f.time.value || undefined);
         toast('Registrado', true);
         location.hash = '#/';
       });

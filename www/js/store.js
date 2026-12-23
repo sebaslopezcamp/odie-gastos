@@ -319,20 +319,21 @@ function markDone(rule, date) {
 
 /** Convierte una fecha pendiente en movimiento real. `amount` es opcional (si el monto cambió ese mes).
  *  `onDate` (opcional) es la fecha real del movimiento cuando se registra antes o después de la fecha programada;
- *  `date` sigue siendo la ocurrencia que queda marcada como hecha. */
-export async function confirmRecurring(id, date, amount, target, onDate) {
+ *  `date` sigue siendo la ocurrencia que queda marcada como hecha. `onTime` (opcional) es la hora (HH:MM). */
+export async function confirmRecurring(id, date, amount, target, onDate, onTime) {
   const rule = getRecurring(id);
   if (!rule) return null;
   const cents = amount ?? rule.amount;
   const when = onDate || date;
+  const at = onTime || nowTime();
   const now = Date.now();
   // `target` (opcional) cambia la cuenta o tarjeta solo para esta vez
   const cardId = target ? target.cardId : rule.cardId;
   const accountId = target ? target.accountId : rule.accountId;
   if (cardId) {
-    state.expenses.push({ id: uid(), ts: now, time: nowTime(), cardId, date: when, amount: cents, category: rule.category, desc: rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}) });
+    state.expenses.push({ id: uid(), ts: now, time: at, cardId, date: when, amount: cents, category: rule.category, desc: rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}) });
   } else {
-    state.txs.push({ id: uid(), ts: now, time: nowTime(), type: rule.type, accountId, amount: cents, date: when, category: rule.category, payee: rule.payee || rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}), ...(rule.note ? { note: rule.note } : {}) });
+    state.txs.push({ id: uid(), ts: now, time: at, type: rule.type, accountId, amount: cents, date: when, category: rule.category, payee: rule.payee || rule.name, ...(rule.labels?.length ? { labels: rule.labels } : {}), ...(rule.note ? { note: rule.note } : {}) });
   }
   markDone(rule, date);
   await persist();
