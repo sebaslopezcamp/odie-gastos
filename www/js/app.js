@@ -2537,10 +2537,9 @@ function viewFixed() {
   }).join('');
   return {
     html: `${topbar('Movimientos fijos')}
-      <p class="muted">Lo que se repite (renta, suscripciones, nómina). Cuando llega la fecha, aparece en Inicio como pendiente y tú lo confirmas. Si se adelantó, toca “Registrar ya”.</p>
       ${summary}
       ${rows ? `<div class="panel tight">${rows}</div>` : '<div class="panel empty"><p>Todavía no tienes movimientos fijos.</p></div>'}
-      <div class="section-actions"><a class="btn" href="#/fijo-nuevo">${icon('plus')} Nuevo movimiento fijo</a></div>`,
+      <a class="fab-add" href="#/fijo-nuevo" aria-label="Nuevo movimiento fijo">${icon('plus')}</a>`,
     mount(root) {
       root.querySelectorAll('[data-per]').forEach((b) => b.addEventListener('click', () => { fixedView.period = b.dataset.per; render(); }));
     },
