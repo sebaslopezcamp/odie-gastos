@@ -380,7 +380,10 @@ function promptModal({ title, value = '', ok = 'Guardar', max = 24, placeholder 
     root.querySelector('.modal-backdrop').addEventListener('click', (e) => {
       if (e.target.classList.contains('modal-backdrop')) { root.innerHTML = ''; resolve(null); }
     });
-    setTimeout(() => { input.focus(); input.select(); }, 100);
+    setTimeout(() => {
+      input.focus();
+      if (money) { const n = input.value.length; try { input.setSelectionRange(n, n); } catch { /* sin soporte */ } } else input.select();
+    }, 100);
   });
 }
 
