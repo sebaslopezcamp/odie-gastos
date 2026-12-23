@@ -2,7 +2,7 @@
 import { txEffect } from './ledger.js';
 import { addDays, addMonths } from './spending.js';
 
-export const BAL_PERIODS = [['30d', '30 días'], ['90d', '3 meses'], ['6m', '6 meses'], ['1y', '1 año'], ['todo', 'Todo']];
+export const BAL_PERIODS = [['7d', '1 semana'], ['30d', '30 días'], ['90d', '3 meses'], ['6m', '6 meses'], ['1y', '1 año'], ['todo', 'Todo']];
 
 /** Saldo de las cuentas activas al cierre de cada día de `from` a `to`. */
 export function balanceSeries(data, from, to) {
@@ -32,6 +32,7 @@ export function balanceSeries(data, from, to) {
 /** Fecha de inicio según el periodo; "todo" arranca en el primer movimiento. */
 export function balanceFrom(kind, today, firstDate) {
   switch (kind) {
+    case '7d': return addDays(today, -6);
     case '30d': return addDays(today, -29);
     case '90d': return addDays(today, -89);
     case '6m': return addMonths(today, -6).slice(0, 8) + today.slice(8);

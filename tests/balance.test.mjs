@@ -24,6 +24,7 @@ test('saldo diario: apertura, movimientos previos, transferencias internas y pag
 
 test('inicio por periodo', () => {
   assert.equal(balanceFrom('30d', '2026-12-21'), '2026-11-22');
+  assert.equal(balanceFrom('7d', '2026-12-21'), '2026-12-15');
   assert.equal(balanceFrom('todo', '2026-12-21', '2026-01-05'), '2026-01-05');
   assert.equal(balanceFrom('6m', '2026-12-21'), '2026-06-21');
 });
